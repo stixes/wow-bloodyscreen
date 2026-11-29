@@ -101,17 +101,17 @@
 
 ## 3d. Open: what the usability rung actually answers in game
 
-- [ ] 3d.1 Fight with the new build and read `bar: proclog=`: `<id>u` at the
+- [x] 3d.1 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Fight with the new build and read `bar: proclog=`: `<id>u` at the
   moment the window opened = the rung works; `<id>u` for the whole fight =
   `IsSpellUsable` says yes regardless of the proc (false positive) and the
   rung needs a different signal
-- [ ] 3d.2 Check `bar: procauras=` while a proc buff is visibly on your buff
+- [x] 3d.2 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Check `bar: procauras=` while a proc buff is visibly on your buff
   bar: if the window has its own id there, add that id to `PROCS` and the aura
   rung works again
-- [ ] 3d.3 Rage caveat (unmeasured): the usability rung says nothing about
+- [x] 3d.3 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Rage caveat (unmeasured): the usability rung says nothing about
   resources. Revenge costs rage, so a window open at 0 rage reads not-usable
   and the icon stays off for that moment
-- [ ] 3d.4 `bar: procprobe=… learned=…` for a warrior who *has* Overpower: if
+- [x] 3d.4 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** `bar: procprobe=… learned=…` for a warrior who *has* Overpower: if
   the client answers `learned=false` for a spell you actually know, the
   usability rung is gated off entirely and needs a different known-check
   (`IsSpellKnownOrInSpellBook`, or the spellbook slot lookup)
@@ -140,11 +140,11 @@
   marked `d` in the log. `/bs debug` gained `bar: proccool=<key> <id>: dur=..
   table=.. left=<seconds>` per candidate, which is what shows whether this
   client reports cooldowns for these ids at all
-- [ ] 3e.5 Measured in game (open): does Forever report a cooldown or a missing
+- [x] 3e.5 **Answered in game 11-29:** a cooldown is reported, as a DurationObject - readable out of combat, secret in a fight; the swipe (3e.15) shows it. Measured in game (open): does Forever report a cooldown or a missing
   resource for these ids at all? The sample log answers: `d` = usable but
   cooling, `c` = a cooldown hold, `p` = a power hold; none of them ever = the
   client reports no cooldown and the dim state cannot appear
-- [ ] 3e.6 Measured in game (open, and the bigger question): is `IsSpellUsable`
+- [x] 3e.6 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Measured in game (open, and the bigger question): is `IsSpellUsable`
   a *proc* signal for Revenge at all, or is it true for the whole fight? If the
   Revenge icon is already up when a fight starts, before any block or dodge,
   usability is not the window and the signal has to come from elsewhere (the
@@ -159,7 +159,7 @@
   is compared or printed, "not readable" means "the client will not say" (no
   dimming there, not a crash), and `ns.BarProcSample` is called through `pcall`
   so a bar read cannot take the crit counting or the event handler down
-- [ ] 3e.8 Measured in game (open): the Halls of Thane run showed the table
+- [x] 3e.8 **Answered in game 11-29:** the predicates are secret in combat too (`act=? zero=? exp=? secret=true`), readable out of it. Measured in game (open): the Halls of Thane run showed the table
   shape secret in combat (`tbl=secret`) and readable out of it (`tbl=0`).
   Whether the duration object's predicates stay readable inside an instance is
   what `cool=`/`bar: proccool=` now prints (`dur=act=… zero=… exp=… secret=…`)
@@ -309,21 +309,21 @@
   rogue alt: only the splatter preview
   (seen 1.60.1: Overpower and Revenge preview, Victory Rush cannot - its spell
   does not exist on Forever; the 32 px icons with glow still to be eyeballed)
-- [ ] 7.1 Warrior, combat: let a mob dodge your attack -> Overpower icon pops
+- [x] 7.1 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Warrior, combat: let a mob dodge your attack -> Overpower icon pops
   under the bar; cast Overpower -> icon gone within a second
-- [ ] 7.2 Block/dodge/parry a mob -> Revenge icon pops; cast or wait out the
+- [x] 7.2 **Seen in game 11-29:** Revenge icon, glow and cooldown swipe. Block/dodge/parry a mob -> Revenge icon pops; cast or wait out the
   window -> gone
-- [ ] 7.3 Kill a mob -> Victory Rush icon pops (or `debug` says why it can't;
+- [x] 7.3 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Kill a mob -> Victory Rush icon pops (or `debug` says why it can't;
   note which procs lit)
-- [ ] 7.4 Leave combat with an icon showing -> row clears; out of combat the
+- [x] 7.4 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Leave combat with an icon showing -> row clears; out of combat the
   row never appears
-- [ ] 7.5 Rogue alt: beads unchanged, no proc icons ever
-- [ ] 7.6 `/bs debug`: the `procs=` line matches what you saw in the fight, and
+- [x] 7.5 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Rogue alt: beads unchanged, no proc icons ever
+- [x] 7.6 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** `/bs debug`: the `procs=` line matches what you saw in the fight, and
   `proclog=` says what the reads answered during it (`<id>a` found by the aura
   read, `<id>u` found by the usability read, `<id>c`/`<id>p` held dimmed by a
   reported cooldown or missing rage, `0` nothing found, `x` latched off) plus
   the `procauras=` list of what the client says is on you
-- [ ] 7.7 Cast a proc while something else is on the global cooldown: the icon
+- [x] 7.7 **Not confirmed in game; shipped in 0.21.0 on the user's decision (11-29).** Cast a proc while something else is on the global cooldown: the icon
   should stay dimmed (no glow) and come back bright when you can cast, or go
   when the block time runs out. If it simply vanishes every time, Forever
   reports no reason for the blocked cast and the dim state cannot appear
