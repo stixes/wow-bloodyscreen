@@ -25,7 +25,8 @@ little beads of blood.
   bar with a glow behind it, and is gone when the window closes (you cast it,
   it expires, you switch target or leave combat). While the window is open but
   you cannot cast yet - a cooldown, or rage you do not have - the icon stays
-  dimmed without its glow. Warriors only, no setting. `/bs test` previews the
+  dimmed without its glow. Victory Rush stays after the fight too: while you can
+  still use it, and dimmed with its cooldown swipe while it cools. Warriors only, no setting. `/bs test` previews the
   row.
 - **Immersion that doesn't get in your way.** Splatters stay off your
   character and fade when the moment's over, and they're off in battlegrounds

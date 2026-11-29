@@ -1503,6 +1503,55 @@ check("no cooldown or overlay frame is ever made on UIParent: it would cover the
 SlashCmdList.BLOODYSCREENFOREVER("debug")
 check("the debug block says when the running code was loaded, to spot a missed /reload ("..tostring(BloodyScreenForeverDB.debug and BloodyScreenForeverDB.debug[1])..")",
   tostring(BloodyScreenForeverDB.debug and BloodyScreenForeverDB.debug[1]):find("%(code loaded %d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d%)") ~= nil)
+-- Victory Rush outlasts combat (victory-rush-after-combat): the kill ends the
+-- fight, and the window and the cooldown run on after it. (Globals: main is at
+-- Lua's 200-local limit.)
+procReport = nil; usableIds = nil; knownIds = nil; cooldowns = nil
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+login()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
+ns.db.barHideFull = true; rage = 0
+knownIds = { [402927] = true, [7384] = true, [6572] = true }
+enterCombat()
+usableIds = { [402927] = true, [7384] = true } -- the kill opened Victory Rush; Overpower is up too
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("in combat: Victory Rush and Overpower icons up ("..procsShown()..")", procsShown() == 2)
+outOfCombat(); run(0.1)
+vrLog = "" for _, l in ipairs(dbg()) do if l:find("bar: proclog=") then vrLog = l end end
+check("combat ends: Victory Rush stays bright and glowed, Overpower is gone ("..procsShown()..", dimmed "..procsDimmed()..", glow "..glowShown()..")",
+  procsShown() == 1 and procsDimmed() == 0 and glowShown() == 1)
+check("the fight log records what the client said at combat end ("..vrLog..")",
+  vrLog:find("combat=false", 1, true) ~= nil and vrLog:find("402927u", 1, true) ~= nil)
+check("rage 0 out of combat with Victory Rush up: the bar stays visible, dimmed ("..barState.alpha..")",
+  barState.alpha == ns.db.barAlphaIdle)
+-- cast out of combat: the window closes, the cooldown runs
+usableIds = nil; cooldowns = { [402927] = { dur = 10, start = now } }
+run(0.2)
+check("Victory Rush cast out of combat: icon stays dimmed, no glow, while it cools ("..procsShown()..", dimmed "..procsDimmed()..", glow "..glowShown()..")",
+  procsShown() == 1 and procsDimmed() == 1 and glowShown() == 0)
+vrIcon = nil for _, f in ipairs(barState.procIcons) do if rawget(f, "shown") ~= false and rawget(f, "cool") then vrIcon = f end end
+vrFeeds = vrIcon and rawget(rawget(vrIcon, "cool"), "cooldownFeeds") or {}
+check("...with the game's cooldown swipe fed the duration object ("..#vrFeeds..")",
+  #vrFeeds > 0 and vrFeeds[#vrFeeds].d ~= nil)
+cooldowns = nil; run(0.2)
+check("cooldown over and the spell not usable: the icon is gone ("..procsShown()..")", procsShown() == 0)
+check("...and the bar goes back to hidden at rage 0 ("..barState.alpha..")", barState.alpha == 0)
+-- combat ending while Victory Rush is already cooling shows it by itself
+enterCombat(); cooldowns = { [402927] = { dur = 10, start = now } }
+outOfCombat(); run(0.1)
+check("combat ends with Victory Rush on cooldown: icon shows dimmed though it was not showing ("..procsShown()..", dimmed "..procsDimmed()..")",
+  procsShown() == 1 and procsDimmed() == 1)
+cooldowns = nil; run(0.2)
+-- the window simply expiring out of combat
+enterCombat(); usableIds = { [402927] = true }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+outOfCombat(); run(0.1)
+usableIds = nil; run(0.2)
+check("window expires out of combat, no cooldown: the icon is gone ("..procsShown()..")", procsShown() == 0)
+-- Overpower usable out of combat never lights (only afterCombat procs read usability there)
+usableIds = { [7384] = true }; barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("Overpower usable out of combat: no icon ("..procsShown()..")", procsShown() == 0)
+usableIds = nil; knownIds = nil; run(0.1)
 if failures > 0 then
     print(("%d check(s) failed"):format(failures))
     os.exit(1)

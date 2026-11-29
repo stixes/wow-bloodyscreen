@@ -279,8 +279,15 @@ off too. Ids live in one `PROCS` table (Overpower 7384,
 Revenge 6572 kept from vanilla; Victory Rush is 402927 on Forever, vanilla
 34428 does not exist there). The
 row paints only while `UnitClass("player")` says WARRIOR (cached, reset by
-`UpdateType`); combat end clears every window, target change and stance change
-re-read them. `procPainted` keeps the bar's poll attached while an icon shows
+`UpdateType`); combat end clears every window except procs flagged
+`afterCombat` in `PROCS` (Victory Rush: the kill ends the fight, the window and
+cooldown run on), which are re-read instead and logged as a `combat=false`
+sample. Out of combat a flagged proc reads usability too, a reported cooldown
+shows it dimmed by itself (cooldown answers are readable out of combat), and a
+flagged icon showing holds the bar at `barAlphaIdle` even when "Hide when idle"
+would hide it. Unmeasured: whether out-of-combat "usable" means the Victory Rush
+window; the `combat=false` sample answers it. Target change and stance change
+re-read the windows. `procPainted` keeps the bar's poll attached while an icon shows
 so its opacity follows the bar; no per-frame work otherwise. `/bs debug` has a
 `bar: procs=<id|none|unavailable> x3 (warrior=<bool> painted=<bool>)` line,
 where `none` vs `unavailable` tells "looked, not reported" from "read refused".

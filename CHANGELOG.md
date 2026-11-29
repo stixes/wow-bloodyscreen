@@ -4,6 +4,10 @@ Each release reads its notes from the `## <version>` section matching
 `## Version` in the TOC (tools/release.sh). Markdown. Features land under
 `## Unreleased`; at release time that heading becomes the version.
 
+## Unreleased
+
+* Warrior: the **Victory Rush** icon now stays after the fight ends, since the kill that opens it usually ends the fight too. It shows while you can still use it, and dimmed with the cooldown swipe while the spell cools; the bar stays visible (dimmed) while it does. Overpower and Revenge still clear when combat ends. No new setting.
+
 ## 0.21.0
 
 * Warrior: when an **Overpower**, **Revenge** or **Victory Rush** window opens (your attack got dodged; you blocked, dodged or parried; after your kill), that spell's icon pops in under the energy bar with the game's proc-alert glow and a rounded button border. It is gone when the window closes: you cast the spell, the window expires, you change target or leave combat. Icons sit where the combo beads do (warriors never show beads) and dim and hide with the bar.

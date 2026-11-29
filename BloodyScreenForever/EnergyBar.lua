@@ -41,7 +41,10 @@ local PROCS = {
     { key = "rev", ids = { 6572 }, probeNames = { "Revenge", "Revenge!", "Revenge Ready" } },
     -- Forever renumbered Victory Rush (vanilla 34428 does not exist there):
     -- 402927, measured through /bs debug's probe reports and addon changelogs
-    { key = "vr", ids = { 402927 }, probeNames = { "Victory Rush", "Victory Rush!", "Victorious" } },
+    -- afterCombat: the window and the cooldown outlast the fight (the kill is
+    -- what ends it), so the icon keeps showing out of combat (user, 11-30)
+    { key = "vr", ids = { 402927 }, probeNames = { "Victory Rush", "Victory Rush!", "Victorious" },
+      afterCombat = true },
 }
 local PROC_W, PROC_H, PROC_GAP = 32, 32, 5
 -- glow behind the proc icons: the client's proc-alert texture, cropped to the
@@ -240,7 +243,10 @@ local function ProcRead(entry)
         if not ok then return end
         if found then return true, id, "aura" end
     end
-    if inCombat and C_Spell and C_Spell.IsSpellUsable then
+    -- out of combat only for afterCombat procs (Victory Rush). Unmeasured there:
+    -- whether "usable" out of combat means the window - the combat-end sample in
+    -- bar: proclog= answers it
+    if (inCombat or entry.afterCombat) and C_Spell and C_Spell.IsSpellUsable then
         for _, id in ipairs(entry.ids) do
             local ok, usable = pcall(C_Spell.IsSpellUsable, id)
             if not ok then return end
@@ -604,7 +610,9 @@ local PROC_LOG_MAX = 12
 local procLastSig = nil
 local procLogOpen    -- this fight already has its first sample recorded?
 
-local function UpdateProcs(logIt)
+-- afterCombatOnly: re-read only the procs that outlast combat (the combat-end
+-- read: the others were just cleared and stay cleared)
+local function UpdateProcs(logIt, afterCombatOnly)
     if not procRow then return end
     local now = GetTime()
     for _, entry in ipairs(PROCS) do
@@ -613,7 +621,7 @@ local function UpdateProcs(logIt)
             procDim[key] = nil -- the hold ran out; the read below decides whether
             -- the icon is still a window at all (bright) or nothing (hidden)
         end
-        if procKnown[key] ~= false then
+        if procKnown[key] ~= false and (entry.afterCombat or not afterCombatOnly) then
             local present, id, rung = ProcRead(entry)
             if present == nil then -- unusable this session: this proc never lights
                 procKnown[key], procFound[key], procRung[key], procDim[key] = false, nil, nil, nil
@@ -636,10 +644,15 @@ local function UpdateProcs(logIt)
                     procDim[key] = nil
                 end
             else
-                -- not castable. Only an icon that is already showing can go dim:
-                -- the client gives no way to know a window opened behind a block
+                -- not castable. In combat only an icon that is already showing
+                -- can go dim: the client gives no way to know a window opened
+                -- behind a block. Out of combat an afterCombat proc that is
+                -- cooling shows dimmed by itself: the cooldown read is readable
+                -- there, so "on cooldown" is a real answer (user, 11-30)
                 local reason, left
-                if procOn[key] then reason, left = ProcBlockReason(entry.ids[1]) end
+                if procOn[key] or (entry.afterCombat and not inCombat) then
+                    reason, left = ProcBlockReason(entry.ids[1])
+                end
                 if reason then
                     procDim[key] = now + left
                     procFound[key], procRung[key] = entry.ids[1], reason
@@ -733,6 +746,15 @@ local function UpdatePoised()
     SetPoised(poisedOn and hostileOn == true)
 end
 
+-- Is an afterCombat proc icon (Victory Rush) showing? Out of combat it holds
+-- the bar visible (UpdateAlpha).
+local function ProcAfterCombatShown()
+    for _, entry in ipairs(PROCS) do
+        if entry.afterCombat and procOn[entry.key] and IsWarrior() then return true end
+    end
+    return false
+end
+
 UpdateAlpha = function()
     if not bar or not ns.db then return end
     if inCombat then
@@ -743,6 +765,10 @@ UpdateAlpha = function()
         bar:SetAlpha(ns.db.barAlphaIdle)
     elseif procPreview then
         bar:SetAlpha(ns.db.barAlphaCombat) -- /bs test: the preview must be visible
+    elseif ProcAfterCombatShown() then
+        -- Victory Rush after a fight: rage decays to 0, which would hide the bar
+        -- and the icon with it. Kept visible, dimmed like Poised (user, 11-30)
+        bar:SetAlpha(ns.db.barAlphaIdle)
     elseif ns.db.barHideFull and (lastCur or 0) == 0 and IsFull() then
         bar:SetAlpha(0) -- hidden, but keeps running (so it reappears on any change)
     else
@@ -1097,12 +1123,16 @@ function ns.SetupBar()
             UpdatePoised() -- combat (or combat ending) changes Poised too
             if event == "PLAYER_REGEN_ENABLED" then
                 -- proc windows do not survive combat end, and neither does a
-                -- dim hold on one
+                -- dim hold on one - except afterCombat procs (Victory Rush),
+                -- which are re-read instead; the read is logged, so the fight
+                -- log says what the client answered once the fight was over
                 for _, entry in ipairs(PROCS) do
-                    procDim[entry.key] = nil
-                    SetProc(entry, false)
+                    if not entry.afterCombat then
+                        procDim[entry.key] = nil
+                        SetProc(entry, false)
+                    end
                 end
-                PaintProcs()
+                UpdateProcs(true, true)
             end
             UpdateAlpha()
         elseif event == "PLAYER_TARGET_CHANGED" then
