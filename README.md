@@ -17,17 +17,19 @@ little beads of blood.
   in combat, whoever landed it: you, your pet or your group.
 - **Energy bar.** A small, translucent bar for your energy, rage or mana just
   below your character, so you never have to look away from the fight. Combo
-  points sit under it as beads of blood. It fades out when you're idle. The one
-  exception: while a rogue's **Poised** opener is charged and a hostile target is
-  selected, the bar stays visible and its border turns white.
+  points sit under it as beads of blood. It fades out when you're idle, except
+  while a rogue's **Poised** opener is charged with a hostile target selected
+  (its border turns white), or while a warrior's Victory Rush icon is still
+  showing after a fight.
 - **Warrior proc icons.** When the game gives a warrior an **Overpower**,
   **Revenge** or **Victory Rush** window, that spell's icon pops in under the
   bar with a glow behind it, and is gone when the window closes (you cast it,
   it expires, you switch target or leave combat). While the window is open but
   you cannot cast yet - a cooldown, or rage you do not have - the icon stays
-  dimmed without its glow. Victory Rush stays after the fight too: while you can
-  still use it, and dimmed with its cooldown swipe while it cools. Warriors only, no setting. `/bs test` previews the
-  row.
+  dimmed without its glow. Victory Rush is the exception to "leave combat": its
+  icon stays after the fight while the spell is available, and dimmed with its
+  cooldown swipe while it cools. Warriors only, no setting. `/bs test` previews
+  the row.
 - **Immersion that doesn't get in your way.** Splatters stay off your
   character and fade when the moment's over, and they're off in battlegrounds
   and arenas by default. No UI makeover, just a small addition to the default
@@ -61,7 +63,7 @@ Type `/bs`, or open Esc > Options > AddOns > Bloody Screen.
 | Show energy bar | on | |
 | Position (energy bar) | 140 px below centre | |
 | Opacity in / out of combat | 80% / 25% | energy bar and combo beads |
-| Hide when idle out of combat | on | hides the bar while your power is at rest (energy or mana full, rage empty) with no combo points; a charged Poised opener with a hostile target selected keeps it visible; warrior proc icons hide with the bar |
+| Hide when idle out of combat | on | hides the bar while your power is at rest (energy or mana full, rage empty) with no combo points; a charged Poised opener with a hostile target selected, or a Victory Rush icon still showing after a fight, keeps it visible (dimmed); the other warrior proc icons hide with the bar |
 
 Commands: `/bs test` previews the splatters (and, for warriors, the proc icons), `/bs reset` restores the
 defaults, `/bs debug` prints diagnostics.

@@ -6,7 +6,11 @@ Each release reads its notes from the `## <version>` section matching
 
 ## 0.21.1
 
-* Warrior: the **Victory Rush** icon now stays after the fight ends, since the kill that opens it usually ends the fight too. It shows while you can still use it, and dimmed with the cooldown swipe while the spell cools; the bar stays visible (dimmed) while it does. Overpower and Revenge still clear when combat ends. No new setting.
+* Warrior: the **Victory Rush** icon now stays after combat ends, so you can still heal with it after the kill that ended the fight.
+  * It stays bright while Victory Rush is available, and dimmed with the cooldown swipe while the spell is on cooldown.
+  * While the icon shows, the energy bar stays visible (dimmed) even at 0 rage.
+  * Overpower and Revenge icons still clear when combat ends. No new setting.
+  * The Victory Rush icon has now been seen in game, during and after combat.
 
 ## 0.21.0
 

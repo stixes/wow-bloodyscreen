@@ -72,7 +72,7 @@ Two sections, **Blood splatters** and **Energy bar**. The splatter settings are 
 | Show energy bar | on | new, see below |
 | Position (energy bar) | −140 px | below screen centre |
 | Energy bar opacity in / out of combat | 80% / 25% | also applies to the combo points |
-| Hide when idle out of combat | on | hides the bar (and baubles) out of combat while your power is at rest (energy or mana full, rage empty) and you have no combo points. Forever keeps the player's energy secret even out of combat (`/bs debug`, build 16001), so "at rest" means 3 s out of combat with no power change. A charged Poised opener with a hostile target selected (rogue) is the one state that keeps it visible. Warrior proc icons hide with the bar. |
+| Hide when idle out of combat | on | hides the bar (and baubles) out of combat while your power is at rest (energy or mana full, rage empty) and you have no combo points. Forever keeps the player's energy secret even out of combat (`/bs debug`, build 16001), so "at rest" means 3 s out of combat with no power change. A charged Poised opener with a hostile target selected (rogue) and a Victory Rush icon showing after combat (warrior) keep it visible, dimmed. Overpower and Revenge icons hide with the bar. |
 | Avoid the centre | on | new: keeps splatters off the centre zone (20% of screen width × height) around your character |
 | Disable in raids | off | new: no splatters inside raid instances (any trigger, combo points too). A raid group out in the world doesn't count. The energy bar and combo beads stay. Not tried inside a raid yet. |
 | Disable in battlegrounds | on | new: no splatters inside battlegrounds and arenas. The energy bar and combo beads stay. |
@@ -214,7 +214,8 @@ texture lookup; the bar shows at combat opacity while previewing) so the look
 can be checked without triggering real procs. Detection has two rungs
 (`ProcRead`): **a) the proc aura** - the `PoisedRead` shape per spell, presence
 only, one `pcall`, session latch off on a refused or hidden answer; **b) the
-usability of the spell itself** - only in combat and only when the aura read
+usability of the spell itself** - in combat (and out of combat for procs
+flagged `afterCombat`, see below), and only when the aura read
 found nothing, `C_Spell.IsSpellUsable` on the same ids, gated on
 `C_SpellBook.IsSpellKnown(id)` being true. Rung b is not a guess:
 measured 11-28 on 1.60.1, the aura read answers `0` for all three ids *during*
@@ -271,8 +272,8 @@ every swing. `bar: proccool=` prints what
 the client reports per candidate id (`dur=act=… zero=… exp=… secret=…
 tbl=… cooling=…`), and the first sample of every fight carries the same
 reading (`… cool=op 7384: …`), so a normal
-fight answers it without a timed `/bs debug`. A hold never starts on an icon
-that was not already showing: the addon cannot know a window opened behind a
+fight answers it without a timed `/bs debug`. In combat a hold never starts on
+an icon that was not already showing: the addon cannot know a window opened behind a
 block, so a dim icon always means "this was really there". `ProcRead` reports
 which rung answered and the debug line records it (`<id>a` / `<id>u`). A missing texture lookup latches that icon
 off too. Ids live in one `PROCS` table (Overpower 7384,
@@ -285,8 +286,9 @@ cooldown run on), which are re-read instead and logged as a `combat=false`
 sample. Out of combat a flagged proc reads usability too, a reported cooldown
 shows it dimmed by itself (cooldown answers are readable out of combat), and a
 flagged icon showing holds the bar at `barAlphaIdle` even when "Hide when idle"
-would hide it. Unmeasured: whether out-of-combat "usable" means the Victory Rush
-window; the `combat=false` sample answers it. Target change and stance change
+would hide it. Measured 11-30 in game: out-of-combat "usable" tracks the Victory
+Rush window (the icon went when the window expired), and the cooldown dim and
+the bar hold behaved as specced. Target change and stance change
 re-read the windows. `procPainted` keeps the bar's poll attached while an icon shows
 so its opacity follows the bar; no per-frame work otherwise. `/bs debug` has a
 `bar: procs=<id|none|unavailable> x3 (warrior=<bool> painted=<bool>)` line,

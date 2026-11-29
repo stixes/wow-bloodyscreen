@@ -1529,6 +1529,8 @@ usableIds = nil; cooldowns = { [402927] = { dur = 10, start = now } }
 run(0.2)
 check("Victory Rush cast out of combat: icon stays dimmed, no glow, while it cools ("..procsShown()..", dimmed "..procsDimmed()..", glow "..glowShown()..")",
   procsShown() == 1 and procsDimmed() == 1 and glowShown() == 0)
+check("...and the bar stays visible, dimmed, at rage 0 while it cools ("..barState.alpha..")",
+  barState.alpha == ns.db.barAlphaIdle)
 vrIcon = nil for _, f in ipairs(barState.procIcons) do if rawget(f, "shown") ~= false and rawget(f, "cool") then vrIcon = f end end
 vrFeeds = vrIcon and rawget(rawget(vrIcon, "cool"), "cooldownFeeds") or {}
 check("...with the game's cooldown swipe fed the duration object ("..#vrFeeds..")",

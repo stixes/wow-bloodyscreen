@@ -243,9 +243,8 @@ local function ProcRead(entry)
         if not ok then return end
         if found then return true, id, "aura" end
     end
-    -- out of combat only for afterCombat procs (Victory Rush). Unmeasured there:
-    -- whether "usable" out of combat means the window - the combat-end sample in
-    -- bar: proclog= answers it
+    -- out of combat only for afterCombat procs (Victory Rush). Measured 11-30:
+    -- out-of-combat "usable" tracks the window (the icon went when it expired)
     if (inCombat or entry.afterCombat) and C_Spell and C_Spell.IsSpellUsable then
         for _, id in ipairs(entry.ids) do
             local ok, usable = pcall(C_Spell.IsSpellUsable, id)
