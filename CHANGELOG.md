@@ -4,7 +4,7 @@ Each release reads its notes from the `## <version>` section matching
 `## Version` in the TOC (tools/release.sh). Markdown. Features land under
 `## Unreleased`; at release time that heading becomes the version.
 
-## Unreleased
+## 0.21.1
 
 * Warrior: the **Victory Rush** icon now stays after the fight ends, since the kill that opens it usually ends the fight too. It shows while you can still use it, and dimmed with the cooldown swipe while the spell cools; the bar stays visible (dimmed) while it does. Overpower and Revenge still clear when combat ends. No new setting.
 

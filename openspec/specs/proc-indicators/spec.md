@@ -11,7 +11,8 @@ While the game reports a proc of Overpower, Revenge or Victory Rush on the
 player, the addon SHALL show that spell's icon in a row under the energy bar;
 one icon per proc, side by side, centred under the bar. The icon SHALL
 disappear when the game stops reporting the proc: the proc is used, its
-window closes, or combat ends. The row SHALL only ever appear for a warrior.
+window closes, or combat ends (Victory Rush excepted: it outlasts combat, see
+"Victory Rush outlasts combat"). The row SHALL only ever appear for a warrior.
 
 #### Scenario: Overpower window opens
 - **WHEN** a warrior's attack is dodged and the game makes Overpower available
@@ -76,8 +77,8 @@ window closes, or combat ends. The row SHALL only ever appear for a warrior.
 - **THEN** the icon is gone
 
 #### Scenario: Combat ends
-- **WHEN** the warrior leaves combat with any proc icon showing
-- **THEN** all proc icons are gone
+- **WHEN** the warrior leaves combat with an Overpower or Revenge icon showing
+- **THEN** those icons are gone
 
 #### Scenario: Other classes never see the row
 - **WHEN** a rogue, a druid, or any other class plays
@@ -150,3 +151,36 @@ the client answered for each proc.
 - **THEN** the debug output carries the proc answers the addon sampled during
   that fight - time, what was found or not, and which read answered - together
   with the auras the client reports on the player at the start of the fight
+
+### Requirement: Victory Rush outlasts combat
+Out of combat the addon SHALL keep showing the Victory Rush icon while the game
+says the spell is usable (bright, with its glow) and while the game reports the
+spell on cooldown (dimmed, without its glow, with the game's cooldown swipe).
+The icon SHALL go when neither holds. Overpower and Revenge icons SHALL still be
+cleared when combat ends.
+
+#### Scenario: A kill ends the fight with Victory Rush available
+- **WHEN** a warrior's kill ends combat and the game makes Victory Rush
+  available
+- **THEN** the Victory Rush icon stays after combat ends, bright and glowed
+
+#### Scenario: Victory Rush cast out of combat
+- **WHEN** the warrior casts Victory Rush out of combat and the game puts it on
+  cooldown
+- **THEN** the icon stays, dimmed and without its glow, with the cooldown swipe,
+  until the cooldown ends
+- **AND** it is gone once the cooldown has ended and the spell is not usable
+
+#### Scenario: Victory Rush on cooldown when combat ends
+- **WHEN** combat ends while Victory Rush is on cooldown
+- **THEN** the icon shows dimmed with the cooldown swipe until the cooldown ends
+
+#### Scenario: Window expires out of combat
+- **WHEN** the Victory Rush window closes out of combat without the spell being
+  cast and no cooldown is running
+- **THEN** the icon is gone
+
+#### Scenario: What the client said after the fight is recorded
+- **WHEN** combat ends
+- **THEN** `/bs debug`'s fight log carries one sample taken at combat end, so
+  what the game reported about Victory Rush after the fight is readable later
