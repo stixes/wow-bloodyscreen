@@ -486,6 +486,7 @@ Releases go out from GitHub Actions when a tag is pushed:
 2. Rename `## Unreleased` in `CHANGELOG.md` to `## <version>` (Markdown; it
    becomes the CurseForge changelog and the GitHub release notes; `release.sh`
    refuses to release while an `## Unreleased` section is left). Commit and push `main`.
+   Before committing, edit the section against the changelog standard below.
 3. **Review with a clean context.** Run the `release-reviewer` agent
    (`.claude/agents/release-reviewer.md`) and give it only the version and the
    previous tag, not a summary of the work: it reads the whole README, CONTRIBUTING.md,
@@ -495,6 +496,26 @@ Releases go out from GitHub Actions when a tag is pushed:
    finding to `dist/release-review-v<version>.md`.
 4. Tag and push: `git tag -a v<version> -m "Release <version>" && git push origin v<version>`.
    Remote git operations need the user's go-ahead.
+
+**Changelog standard.** The `## <version>` section is published verbatim to
+CurseForge and the GitHub release, and only the website can change it there
+afterwards, so it is written for players:
+
+- One bullet per feature or fix, opening with who it is for ("Warrior:",
+  "Rogue:", "Everyone:") and what they will see in game. Sub-bullets for
+  caveats rather than one long paragraph.
+- "Fixed" only for bugs a published release had. A bug found and fixed before
+  release is part of the feature, not a changelog entry.
+- No developer detail: no debug-line syntax (`bar: proclog=…`), spell ids, API
+  names, file names or measurement dates. Point at `/bs debug` in one phrase
+  at most; the detail lives here in CONTRIBUTING.md.
+- Honest about what was seen in game, and exactly as wide as what was seen
+  (the Revenge swipe was seen; that does not confirm the Overpower swipe). No
+  notes to ourselves ("confirmed 11-29").
+- Read it once as a player who never saw the work: anything that could be
+  read two ways ("stays dark") gets rewritten.
+- Any edit to the section after the release review means another look at that
+  section before tagging (0.21.0 shipped a sentence added after its review).
 
 A release requires every OpenSpec change to be archived:
 `tools/check-openspec-archived.sh` fails while `openspec/changes/` holds

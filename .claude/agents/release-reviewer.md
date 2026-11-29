@@ -36,6 +36,15 @@ BloodyScreenForever`, `luacheck BloodyScreenForever/`, `tools/release.sh --dry-r
 - **Changelog accuracy:** every user-visible change in the diff is in the
   changelog section, and nothing in it is untrue or overstated (for example,
   claiming something is tested when it isn't).
+- **Changelog quality:** the section is published verbatim as the CurseForge
+  and GitHub release notes, so hold it to the standard in CONTRIBUTING.md
+  ("Changelog standard"). Read it as a player who never saw the work. Each of
+  these is a **blocker**: a "fixed" entry for something no published release
+  had (check with `git show <prev>:<file>`); debug-line syntax, spell ids, API
+  names or other developer detail; notes to ourselves ("confirmed in game
+  11-29"); a confirmation that covers more than was actually seen; wording a
+  player could read two ways. Overlong or unstructured bullets are a nit.
+  Quote each offending sentence and propose replacement text.
 - **Code against docs and specs:** setting names, defaults, slash commands and
   behaviour described in the README, CONTRIBUTING.md and `openspec/specs/` match the Lua.
 - **Release mechanics:** TOC `## Version` matches the version; the CHANGELOG
