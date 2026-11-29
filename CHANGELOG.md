@@ -10,7 +10,6 @@ Each release reads its notes from the `## <version>` section matching
   * It stays bright while Victory Rush is available, and dimmed with the cooldown swipe while the spell is on cooldown.
   * While the icon shows, the energy bar stays visible (dimmed) even at 0 rage.
   * Overpower and Revenge icons still clear when combat ends. No new setting.
-  * The Victory Rush icon has now been seen in game, during and after combat.
 
 ## 0.21.0
 
