@@ -13,7 +13,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo="Ketho/BlizzardInterfaceResources"
 raw="https://raw.githubusercontent.com/$repo"
-files=(GlobalAPI.lua LuaEnum.lua FrameXML.lua Frames.lua Mixins.lua)
+files=(GlobalAPI.lua LuaEnum.lua FrameXML.lua Frames.lua Mixins.lua Templates.lua)
 
 die() { echo "error: $*" >&2; exit 1; }
 fetch() { # <url> <dest>: download to a temp name, move into place on success
@@ -52,3 +52,13 @@ out="$here/forever-api.lua"
 luajit "$here/gen.lua" "$cache" "$sha" "$version" "$build" "$interface" > "$out.new"
 mv "$out.new" "$out"
 echo "wrote ${out#"$here/"} (WoW Forever $version build $build, interface $interface)"
+
+# The client's XML templates, "<name> <type>" per line (git-ignored like the API
+# list): tools/check-templates.sh checks every template the addon asks
+# CreateFrame for against it. A wrong name fails only in game, inside pcall -
+# measured 11-29: "CooldownTemplate" does not exist, "CooldownFrameTemplate" does.
+tpl="$here/forever-templates.txt"
+sed -nE 's/^[[:space:]]*\["([^"]+)"\] = \{type = "([^"]+)".*/\1 \2/p' "$cache/Templates.lua" | LC_ALL=C sort > "$tpl.new"
+[[ -s "$tpl.new" ]] || die "no templates parsed from Templates.lua"
+mv "$tpl.new" "$tpl"
+echo "wrote ${tpl#"$here/"} ($(wc -l < "$tpl") templates)"

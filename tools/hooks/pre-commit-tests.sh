@@ -16,5 +16,8 @@ done
 if command -v luacheck >/dev/null; then
     out=$(luacheck --no-color --formatter plain --codes BloodyScreenForever/ 2>&1) || fail "luacheck findings" "$out"
 fi
+if [[ -s tools/wow-api/forever-templates.txt ]]; then
+    out=$(tools/check-templates.sh 2>&1) || fail "unknown frame template" "$out"
+fi
 out=$(luajit tests/harness.lua BloodyScreenForever 2>&1) || fail "test harness failed" "$(grep -E '^FAIL|failed|error' <<<"$out")"
 exit 0

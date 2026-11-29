@@ -28,6 +28,8 @@ jobs:
         run: luacheck --no-color BloodyScreenForever/
       - name: API check catches typos
         run: tools/check-api-typos.sh
+      - name: Frame templates exist on the client
+        run: tools/check-templates.sh
       - name: API list matches the TOC
         # warns only: the upstream dump can lag a Forever patch by days
         run: |
