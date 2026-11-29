@@ -1,11 +1,9 @@
 # Contributing to Bloody Screen Forever
 
 How the addon works and how it's built, tested and released. Player-facing
-docs are in [README.md](README.md). This file is also the working guide for
-Claude Code sessions (imported by `CLAUDE.md`) and OpenCode sessions (listed
-in the `instructions` array of `.opencode/opencode.jsonc` - OpenCode loads
-`CLAUDE.md` as its instruction file here, but does not expand the `@` import
-syntax).
+docs are in [README.md](README.md). Agent sessions load the short guide
+[AGENTS.md](AGENTS.md) (Claude Code through `CLAUDE.md`, OpenCode natively),
+which points into the sections here.
 
 ## About this port
 
@@ -39,14 +37,14 @@ tools/hooks/                          guard scripts: lint on edit, tests before 
 tools/check-openspec-archived.sh      release gate: no open OpenSpec changes
 .claude/settings.json                 Claude Code hook wiring of tools/hooks/
 .claude/agents/release-reviewer.md    clean-context pre-release review agent (Claude Code)
-.opencode/opencode.jsonc              OpenCode config: lists this file as an instruction source
+.opencode/opencode.jsonc              OpenCode config
 .opencode/plugins/checks.ts           OpenCode wiring of the same tools/hooks/ scripts
 .opencode/agents/release-reviewer.md  the same review agent, as an OpenCode subagent
 LICENSE                               MIT licence
 README.md                             for players: what it is, install, settings
-CONTRIBUTING.md                       this file
-CLAUDE.md                             imports this file into Claude Code sessions
-                                      (OpenCode reads it, but not the import)
+CONTRIBUTING.md                       this file (reference)
+AGENTS.md                             agent guide: rules, commands, checklists
+CLAUDE.md                             imports AGENTS.md into Claude Code sessions
 .luacheckrc                           luacheck config (WoW globals)
 tests/harness.lua                     stubbed-API test harness
 tests/api-typos.lua                   deliberate API typos luacheck must catch
@@ -408,10 +406,10 @@ agent drives it:
   syntax check and luacheck, and feeds the findings back to the agent.
 - Before every `git commit`, `tools/hooks/pre-commit-tests.sh` runs the syntax
   check (addon and test files), luacheck, the template check (when the list
-  exists) and the harness, and blocks the commit if any fails. It reads the
-  hook's JSON on stdin and **exits 0 for anything that is not a `git commit`**:
-  run by hand it checks nothing unless fed one, e.g.
-  `echo '{"tool_input":{"command":"git commit"}}' | tools/hooks/pre-commit-tests.sh`.
+  exists) and the harness, and blocks the commit if any fails. By hand:
+  `tools/hooks/pre-commit-tests.sh --run`. Without `--run` it reads the hook's
+  JSON on stdin and refuses an empty stdin, so a bare run cannot pass while
+  checking nothing.
 - Before creating or pushing a `v*` tag, `tools/hooks/pre-release-tag.sh`
   blocks it while an OpenSpec change is open (committed or uncommitted) or the
   release review record is missing (see "Releasing").

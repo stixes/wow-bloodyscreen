@@ -5,7 +5,22 @@
 # "git add -A && git commit" flow.
 set -uo pipefail
 root=${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}
-cmd=$(jq -r '.tool_input.command // empty')
+# By hand: `tools/hooks/pre-commit-tests.sh --run` runs every check. Without
+# --run the script reads hook JSON on stdin; a terminal there means a by-hand
+# run that would otherwise check nothing and exit 0, so it refuses instead.
+if [[ "${1:-}" == "--run" ]]; then
+    cmd="git commit"
+elif [[ -t 0 ]]; then
+    echo "pre-commit-tests.sh reads hook JSON on stdin. To run the checks by hand: $0 --run" >&2
+    exit 1
+else
+    input=$(cat)
+    if [[ -z "$input" ]]; then # hooks always send JSON: empty means a by-hand run
+        echo "pre-commit-tests.sh got no hook JSON on stdin. To run the checks by hand: $0 --run" >&2
+        exit 1
+    fi
+    cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
+fi
 grep -qE '(^|[;&|[:space:]])git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+commit([[:space:]]|$)' <<<"$cmd" || exit 0
 
 cd "$root" || exit 0
