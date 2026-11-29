@@ -13,14 +13,18 @@ hides the bar at full Energy out of combat.
 ## What Changes
 
 - The energy bar's **border turns white while the Poised aura (spell 1328826) is
-  on the player**, and back to the current black when it is gone - the first
-  Energy ability spent it, combat started, or Energy fell below maximum.
-- While Poised is up the bar **stays visible out of combat and uses the
-  in-combat opacity**, overriding "Hide when idle out of combat" for that moment
-  only. No new setting: the existing opacity sliders and the hide setting keep
-  their meaning, Poised just counts as "not idle".
-- `/bs debug` gains one line with what the Poised aura read returned, so the
-  unmeasured API behaviour can be checked in game.
+  on the player *and* the player has a hostile target selected**, and back to the
+  current black when either stops holding - the first Energy ability spent it,
+  combat started, Energy fell below maximum, or the target was cleared or is not
+  attackable. Added after the first in-game round: the indicator should only say
+  "opener ready on the unit you have selected".
+- While the indicator is lit the bar **stays visible out of combat, dimmed at
+  the out-of-combat opacity**, overriding "Hide when idle out of combat" for that moment
+  only. Poised with no hostile target selected leaves the bar's idle behaviour
+  exactly as it is today. No new setting: the existing opacity sliders and the
+  hide setting keep their meaning.
+- `/bs debug` gains one line with what the Poised aura read and the target
+  read returned, so the unmeasured API behaviour can be checked in game.
 - **Rogues only.** Warriors, other classes and druids in cat form are unaffected
   (the feral Poised aura, spell 1328827, is deliberately left out for now; the
   spell id list is where it would be added). A class that never has the aura
@@ -37,7 +41,7 @@ indicators belong in the same capability.
 ### Modified Capabilities
 
 - `energy-bar`: adds a **Poised border** requirement (white border, visible bar,
-  in-combat opacity while the rogue's Poised aura is on the player), and adds an
+  out-of-combat opacity while the rogue's Poised aura is on the player), and adds an
   exception to **Hide when idle out of combat** for that state, which today
   hides the bar in exactly the state Poised appears in.
 

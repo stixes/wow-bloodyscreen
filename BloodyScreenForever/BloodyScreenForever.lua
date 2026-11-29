@@ -178,6 +178,11 @@ area:EnableMouse(false)
 
 local function Print(msg) print(PREFIX .. msg) end
 
+-- When this code was loaded (login or /reload). /bs debug stamps it on its block:
+-- a block whose "code loaded" time is older than the .lua files' modification
+-- time came from stale code - a /reload was missed (cost two test rounds 11-29).
+local LOADED_AT = date("%Y-%m-%d %H:%M:%S")
+
 -- Returns current combo points, or nil if unreadable.
 -- Combo points on your current target. On Forever they are tied to the target
 -- (as in vanilla): GetComboPoints("player", "target") follows target switches
@@ -385,6 +390,7 @@ end
 local function Test()
     for i = 0, db.max - 1 do ShowSlot(i) end
     previewUntil = GetTime() + 4
+    if ns.TestProcs then ns.TestProcs() end -- warrior proc icons too
 end
 
 ns.ClearNow, ns.Test = ClearNow, Test
@@ -542,6 +548,13 @@ end
 local function OnUnitCombat(unit, action, flagText)
     -- Only the "target" token, like the original's destGUID == target.
     if unit ~= "target" then return end
+    -- warrior proc windows open while you are hitting things, and this event
+    -- already fires for every attack: hand it to the bar as the in-combat
+    -- measurement (no new event registration). Above the splatter-mode gates:
+    -- the bar works even when splatters are switched off. Guarded: the bar
+    -- reads instance-hostile API (secret cooldown values), and a bar error must
+    -- not take the crit counting, or the event handler, down with it
+    if ns.BarProcSample then pcall(ns.BarProcSample) end
     NoteCritFlag(flagText) -- self-check: is the crit flag still readable? (any trigger)
     if mode == "combo" or mode == "off" then return end
     if not Readable(flagText) then stats.secretFlag = stats.secretFlag + 1 return end
@@ -909,7 +922,7 @@ end
 ---------------------------------------------------------------------------
 local function Help()
     Print("/bs opens the settings. Also:")
-    print("  /bs test           - preview all splatters")
+    print("  /bs test           - preview all splatters (and a warrior's proc icons)")
     print("  /bs reset          - restore defaults")
     print("  /bs debug          - diagnostics and the game check, saved for /reload")
     print("  /bs trace          - log combo point sources and events to chat (toggle)")
@@ -933,7 +946,7 @@ SlashCmdList.BLOODYSCREENFOREVER = function(msg)
         Print("Default settings restored.")
     elseif cmd == "debug" then
         -- also kept in the saved variables (written on /reload), as chat can't be copied
-        db.debug = { date("%Y-%m-%d %H:%M:%S") }
+        db.debug = { date("%Y-%m-%d %H:%M:%S") .. " (code loaded " .. LOADED_AT .. ")" }
         local function Log(line) Print(line); db.debug[#db.debug + 1] = line end
         local ok, cur = pcall(UnitPower, "player", COMBO)
         local gcp = GetComboPoints and select(2, pcall(GetComboPoints, "player", "target"))

@@ -34,6 +34,7 @@ tools/release.sh                      upload to CurseForge (run by the release w
 tools/forever-patch.sh                bump the TOC for a new Forever version
 tools/wow-api/                        fetch the WoW Forever API list for luacheck (update.sh, pin)
 tools/check-api-typos.sh              CI: check that luacheck catches API typos
+tools/check-templates.sh              CI + commit: CreateFrame templates exist on the client
 tools/hooks/                          guard scripts: lint on edit, tests before commit, release-tag checks
 tools/check-openspec-archived.sh      release gate: no open OpenSpec changes
 .claude/settings.json                 Claude Code hook wiring of tools/hooks/
@@ -73,12 +74,13 @@ Two sections, **Blood splatters** and **Energy bar**. The splatter settings are 
 | Show energy bar | on | new, see below |
 | Position (energy bar) | −140 px | below screen centre |
 | Energy bar opacity in / out of combat | 80% / 25% | also applies to the combo points |
-| Hide when idle out of combat | on | hides the bar (and baubles) out of combat while your power is at rest (energy or mana full, rage empty) and you have no combo points. Forever keeps the player's energy secret even out of combat (`/bs debug`, build 16001), so "at rest" means 3 s out of combat with no power change. A charged Poised opener (rogue) is the one state that keeps it visible. |
+| Hide when idle out of combat | on | hides the bar (and baubles) out of combat while your power is at rest (energy or mana full, rage empty) and you have no combo points. Forever keeps the player's energy secret even out of combat (`/bs debug`, build 16001), so "at rest" means 3 s out of combat with no power change. A charged Poised opener with a hostile target selected (rogue) is the one state that keeps it visible. Warrior proc icons hide with the bar. |
 | Avoid the centre | on | new: keeps splatters off the centre zone (20% of screen width × height) around your character |
 | Disable in raids | off | new: no splatters inside raid instances (any trigger, combo points too). A raid group out in the world doesn't count. The energy bar and combo beads stay. Not tried inside a raid yet. |
 | Disable in battlegrounds | on | new: no splatters inside battlegrounds and arenas. The energy bar and combo beads stay. |
 
-Commands: `/bs test` (preview all splatters), `/bs reset` or `/bs default`,
+Commands: `/bs test` (preview all splatters, and a warrior's whole proc row
+for 5 s), `/bs reset` or `/bs default`,
 `/bs debug` (diagnostics, and re-runs the game check below), `/bs trace` (log
 combo sources and events, saved on `/reload`).
 
@@ -160,21 +162,152 @@ can display it but can't compare it or do maths with it. The bar passes
 the client rejects the text, the number is dropped once and the bar keeps
 working.
 
+Secrets are not limited to your resource, and they are not all tables: measured
+11-29 in a dungeon, `C_Spell.GetSpellCooldown` hands back **secret numbers**
+(`duration`), and `type()` still says `"number"` - the error only comes when you
+compare it (`d > 0`), which tainted the addon with ~1000 errors in one fight.
+So: pass every value the client gives you through `Readable()` before comparing
+or concatenating it, and treat "not readable" as "the client will not say"
+rather than as zero. And the same fight showed `C_Spell.GetSpellCooldownDuration`
+answers a **`LuaDurationObject`**, not numbers at all: `type()` is useless
+there, `tostring()` gives a userdata address, and the only readable answers are
+the object's own predicate methods (`IsActive`, `IsZero`, `HasExpired`,
+`HasSecretValues`) - which do their arithmetic natively on data the addon may
+never see. Ask those, never the fields.
+
 **Poised border (rogue).** Forever 1.60.1 gives rogues Poised: at maximum energy
 out of combat the game applies the aura *Poised* (spell 1328826, from the
 passive 1328825; the druid's is 1328827, left out) and the next Energy ability
-costs 10 less. While `C_UnitAuras.GetPlayerAuraBySpellID` reports that aura on
-the player, the bar's border is white, the bar stays visible whatever *Hide when
-idle out of combat* says, and it uses the in-combat opacity. The aura is looked
-up by spell id (aura names follow the client locale) and only its presence is
-read, inside one `pcall`: a client that has no such call or hides the aura data
-latches the indicator off for the session, the border never changes and the bar
-behaves as it did before. It is re-read on events (`UNIT_AURA` for `player`, the
-REGEN events, `UNIT_DISPLAYPOWER`, `PLAYER_ENTERING_WORLD`, power events) and,
-while the border is lit, by the bar's poll; the bar does no extra per-frame work
-when the aura is off. `/bs debug` has a `bar: poised=<id|none|unavailable>
+costs 10 less. While that aura is on the player **and** the selected target is a
+unit the player can attack (`UnitCanAttack("player", "target")`, behind a
+`UnitExists("target")` gate), the bar's border is white, the bar stays visible
+whatever *Hide when idle out of combat* says, dimmed at the out-of-combat opacity
+(never bright out of combat).
+With the aura up and nothing attackable selected the bar behaves exactly as it
+did before this feature, because the indicator means "opener ready on the unit
+you have selected". The aura is looked up by spell id (aura names follow the
+client locale) and only its presence is read, inside one `pcall`: a client that
+has no such call or hides the aura data latches the indicator off for the
+session, the border never changes and the bar behaves as it did before. The
+target read is guarded the same way and latches off too, and its failure
+direction is "not hostile", so an unreadable target keeps the indicator dark.
+Both are re-read on events (`UNIT_AURA` for `player`, `PLAYER_TARGET_CHANGED`,
+the REGEN events, `UNIT_DISPLAYPOWER`, `PLAYER_ENTERING_WORLD`, power events)
+and, while the border is lit, by the bar's poll (`poisedPainted` keeps `Busy()`
+true); the bar does no extra per-frame work when the indicator is off. `/bs
+debug` has a `bar: poised=<id|none|unavailable> target=<hostile|none|unavailable>
 border=<white|normal>` line, which is how the unmeasured parts get checked in
 game.
+
+**Proc icons (warrior).** Overpower (your attack got dodged), Revenge (you
+blocked, dodged or parried) and Victory Rush (after your kill) each open a
+window. While one is open, its
+spell icon (client art via `C_Spell.GetSpellTexture`, nothing bundled) with the
+client's proc-alert glow behind it - `Interface\SpellActivationOverlay\IconAlert`
+**cropped to its soft halo cells** (`SetTexCoord` 0.0078/0.5078/0.2773/0.5273,
+the crop modern glow addons use: the full sheet is corner brackets and diagonal
+spikes, which stretches into clutter at icon size), additive, 8 px past the
+icon, anchored with the 5-argument `SetPoint` form - the 4-argument one anchors
+a texture to the parent frame's origin, i.e. the row, not the icon) pops in
+in a `procRow` anchored exactly where the beads sit - a warrior never shows
+beads, so the two never compete - showing 32 px icons centred in fixed order.
+`/bs test` lights the whole row for 5 s (`ns.TestProcs`, real ids and real
+texture lookup; the bar shows at combat opacity while previewing) so the look
+can be checked without triggering real procs. Detection has two rungs
+(`ProcRead`): **a) the proc aura** - the `PoisedRead` shape per spell, presence
+only, one `pcall`, session latch off on a refused or hidden answer; **b) the
+usability of the spell itself** - only in combat and only when the aura read
+found nothing, `C_Spell.IsSpellUsable` on the same ids, gated on
+`C_SpellBook.IsSpellKnown(id)` being true. Rung b is not a guess:
+measured 11-28 on 1.60.1, the aura read answers `0` for all three ids *during*
+a fight (`proclog=… procs 0/0/0 combat=true`), so Forever does not report these
+proc auras under the ability ids at all. For these three the ability is greyed
+out unless the window is open, so "usable in combat" is the window. Two
+caveats, both measured: `IsSpellUsable` says nothing about resources (a window
+open at 0 rage reads not-usable), and **it answers `true` for spells the player
+never learned** - a Revenge icon appeared on a warrior without Revenge, because
+the id exists in the client's spell database and its cooldown/power checks pass.
+Hence the `IsSpellKnown` gate. "Not castable" is two states - window closed, or
+window open and blocked - and `ProcBlockReason` asks the client which: a
+cooldown from `ProcCooling`, or the missing resource from `IsSpellUsable`'s
+second answer. A reason holds the icon **dimmed and unglowed** for the reported
+time (capped at `PROC_DIM_MAX` 6 s), no reason hides it. Measured 11-29: the
+client answers "usable" straight *through* the spell's own cooldown (a Revenge
+icon stayed bright while Revenge was cooling), so the cooldown is consulted
+while the spell is usable too - a reported cooldown dims a showing icon either
+way, marked `d`. `ProcCooling` reads the cooldown the way this client actually
+reports it: `C_Spell.GetSpellCooldownDuration(id, true)` answers a
+**`LuaDurationObject`** (measured 11-29, Halls of Thane), so it is asked through
+its predicate methods - `IsActive` true with `IsZero` false means cooling -
+and only when the object yields no readable answer does it fall back to the
+`C_Spell.GetSpellCooldown` table (numbers, readable outside instances and
+secret inside them). Measured 11-29 across two fights: the object's answers
+are readable **out of combat** and **secret during a fight** (`act=? zero=?
+exp=? secret=true`) - no Lua read of a cooldown can work in combat. So the
+cooldown is drawn by the client: every showing icon carries the game's own
+**`Cooldown` widget** (`CreateFrame("Cooldown", nil, icon,
+"CooldownFrameTemplate")`, the action-button swipe), fed the object itself via
+`SetCooldownFromDurationObject(d, true)`. Measured 11-29 in combat: addon code
+may arm it on hidden data (`cool=frame arm=ok`, `cdframe feed=ok`, the swipe seen
+in game) - although Forever's API documentation marks every Cooldown setter
+"only Blizzard's own code may call it". The documentation is wrong here; trust
+the measurement. The template name matters: `CooldownTemplate` does not exist on
+this client (`Couldn't find inherited node 'CooldownTemplate'`), which is what
+the earlier `w=noframe` was. The Lua-side dim covers what the client does say
+(missing rage; readable cooldowns out of combat). `CoolProbe` asks once per
+session, before the first icon, whether a Cooldown frame can be armed; a client
+that refuses gets a fallback instead: a dark radial `StatusBar` over the icon fed
+`SetTimerDuration(d, Immediate, RemainingTime)` (the client accepted that call in
+combat, `feed=ok`, but the fallback has never been seen drawing). The probe frame
+lives under a hidden 1x1 holder: `CooldownFrameTemplate` fills its parent, and a
+probe parented to `UIParent` drew a fullscreen swipe (seen 11-29). `bar:
+proccool=` prints `cool=<frame|noframe(<the client's error text>)> arm=ok|protected|noframe`
+and per icon `<cdframe|veil-radial|veil-flat|veil-err|none> feed=`: which sink
+that icon got and how the last feed went. Each icon also gets
+the client's **button chrome** as an OVERLAY texture (user note 11-29: "round
+our borders!") - first accepted candidate of `PROC_CHROME` (classic
+`UIActionButtonNormal`, then the modern glow-border frame art); `bar: chrome=`
+reports the accepted art and probes both candidates. `ignoreGCD = true`
+keeps the global cooldown out: dimming on the GCD would flicker the icon on
+every swing. `bar: proccool=` prints what
+the client reports per candidate id (`dur=act=… zero=… exp=… secret=…
+tbl=… cooling=…`), and the first sample of every fight carries the same
+reading (`… cool=op 7384: …`), so a normal
+fight answers it without a timed `/bs debug`. A hold never starts on an icon
+that was not already showing: the addon cannot know a window opened behind a
+block, so a dim icon always means "this was really there". `ProcRead` reports
+which rung answered and the debug line records it (`<id>a` / `<id>u`). A missing texture lookup latches that icon
+off too. Ids live in one `PROCS` table (Overpower 7384,
+Revenge 6572 kept from vanilla; Victory Rush is 402927 on Forever, vanilla
+34428 does not exist there). The
+row paints only while `UnitClass("player")` says WARRIOR (cached, reset by
+`UpdateType`); combat end clears every window, target change and stance change
+re-read them. `procPainted` keeps the bar's poll attached while an icon shows
+so its opacity follows the bar; no per-frame work otherwise. `/bs debug` has a
+`bar: procs=<id|none|unavailable> x3 (warrior=<bool> painted=<bool>)` line,
+where `none` vs `unavailable` tells "looked, not reported" from "read refused".
+A second line `bar: procprobe=op <id>: exist=.. name=.. tex=.. known=.. | rev
+... | vr ...` asks the client about the candidate spells themselves, and about
+the ids it knows their *names* under (the proc aura is often a separate spell,
+`Overpower!`); it runs only when `/bs debug` runs. Measured with it on 1.60.1:
+`GetSpellTexture` answers with a **numeric texture id** (Overpower 132223,
+Revenge 132353), not a path, so the icon accepts either; vanilla Victory Rush
+34428 `exist=false` - Forever's is 402927 (its own wowhead page, corroborated
+by an addon changelog). Name lookups only answered for `Overpower`/`Overpower!`
+(`Revenge` and `Victory Rush` come back `none` although their ids exist), so
+name-based id discovery is unreliable here.
+The measurement that decided the detection design is on the shipped feature,
+not in a spike: the core hands every landed attack (`UNIT_COMBAT`, the event
+crits already come from, above the splatter-mode gates) to
+`ns.BarProcSample`; while in combat the bar re-reads all three and records
+every *changed* answer with a timestamp and the rung that answered -
+`bar: proclog=HH:MM:SS procs <id>a|<id>u|<id>d|<id>c|<id>p|0|x x3 combat=<bool> auras=<name>=<id>,…`,
+last 12 kept, the first sample of each fight always recorded. A fight is
+therefore readable from SavedVariables after it, which scrolling chat never
+was. `bar: procauras=` is the same aura list on demand: the
+`C_UnitAuras.GetAuraDataByIndex` index loop (the field Forever's API dump has;
+neither the legacy `UnitAura` global nor `C_UnitAuras.GetUnitAura` is in it),
+so a proc window that has its own spell id can be found and added to `PROCS`.
 
 ## What had to change
 
@@ -246,6 +379,19 @@ original's format, so they draw the same way: 5 shapes × 10 pre-faded steps,
    on any maths or comparison. Add checks for new behaviour: automate
    everything the harness can see (logic, text, settings, migrations, slash
    commands), so the in-game list stays as short as possible.
+   **Stubs must refuse what the client refuses.** A stub that accepts more than
+   the game hides the bug it should catch: the `CreateFrame` stub took any
+   template name, so a nonexistent `CooldownTemplate` passed every check while
+   the game silently refused it (11-29). When an in-game failure turns out to be
+   a client rule, first teach the stub that rule and confirm the check **fails
+   on the old code**, then fix the code. Default stub behaviour models the live
+   client as measured; the other behaviour is the opt-in case.
+   Harness traps: stub frames answer *any* missing key with a function, so read
+   fields you set with `rawget` (`f.cool` is never nil otherwise); the main
+   chunk is at Lua's 200-local limit, so new helpers there are globals; a line
+   starting with `(` continues the previous statement (`x = "a"` then
+   `(f)(v)` calls the string - luacheck does not flag it, so start such lines
+   with `local g = f; g(v)`).
    **When a feature is complete, give the user its manual test list without
    being asked**: only what needs the real game (unmeasured API behaviour,
    visuals, feel), each with what to do and what they should see.
@@ -261,8 +407,11 @@ agent drives it:
 - After every edit of a `.lua` file, `tools/hooks/lua-lint.sh` runs a luajit
   syntax check and luacheck, and feeds the findings back to the agent.
 - Before every `git commit`, `tools/hooks/pre-commit-tests.sh` runs the syntax
-  check (addon and test files), luacheck and the harness, and blocks the
-  commit if any fails.
+  check (addon and test files), luacheck, the template check (when the list
+  exists) and the harness, and blocks the commit if any fails. It reads the
+  hook's JSON on stdin and **exits 0 for anything that is not a `git commit`**:
+  run by hand it checks nothing unless fed one, e.g.
+  `echo '{"tool_input":{"command":"git commit"}}' | tools/hooks/pre-commit-tests.sh`.
 - Before creating or pushing a `v*` tag, `tools/hooks/pre-release-tag.sh`
   blocks it while an OpenSpec change is open (committed or uncommitted) or the
   release review record is missing (see "Releasing").
@@ -278,14 +427,34 @@ must use the shell).
 All three need `luajit`, `luacheck` and `jq` on the machine (`brew install luacheck`).
 CI runs the same lint (always with the generated list) and harness, plus
 `tools/check-api-typos.sh`: `tests/api-typos.lua` holds deliberate typos that
-luacheck must all report, so a missing or broken list can't pass.
+luacheck must all report, so a missing or broken list can't pass; and
+`tools/check-templates.sh`, which checks every template name passed to
+`CreateFrame` against the client's own template list
+(`tools/wow-api/forever-templates.txt`, generated by `update.sh` from upstream
+`Templates.lua`). A wrong template name is invisible to luacheck and the
+harness and fails in game only inside a `pcall`.
 
 ### Getting data out of the game
 
-Chat can't be copied, so the diagnostics are written to the saved variables:
+Chat can't be copied, so the diagnostics are written to the saved variables.
+Two rules for reading and writing them:
+
+- **Check the block is from the current code.** Its first line reads
+  `<when /bs debug ran> (code loaded <login or /reload time>)`. If "code
+  loaded" is older than the `.lua` files' modification time, the block came
+  from stale code (a missed `/reload`) and says nothing about the change. Ask
+  for a fresh round instead of drawing conclusions (11-29: two rounds lost).
+- **A failed call records the client's own error text**, `tostring(err)` from
+  the `pcall`, never just a label like `noframe` or `err`. The client's words
+  usually name the cause outright: "Couldn't find inherited node
+  'CooldownTemplate'" was hidden behind `w=noframe` for a week of probes.
+- **Documentation proposes, the client decides.** Forever's API docs mark
+  every Cooldown setter Blizzard-only, yet addon code arms one in combat
+  (measured 11-29). Never close a route on a doc claim alone; measure it.
+
 
 - `/bs debug` prints the combo point read, crit counters, energy bar state
-  (including the Poised border read, `bar: poised=…`) and whether the two
+  (including the Poised border read, `bar: poised=… target=…`) and whether the two
   per-frame scripts are running or idle (`idle: splatters=… bar=…`), the zone
   check (`zone:`) and the screen and splatter size (`screen:`), and saves them
   under `debug`. It also re-runs the self-check
@@ -389,6 +558,11 @@ Claude Code skills are installed machine-wide, so the repo only carries
 - Flow: `/openspec-explore` (optional) → `/openspec-propose "<idea>"` →
   review → `/openspec-apply-change` → test in game → `/openspec-archive-change`,
   which merges the change's delta specs into `openspec/specs/`.
+- Unmeasured API behaviour: no separate measurement tools (no spikes). The
+  change implements the best guess, secret-guarded, with the measurement
+  riding on the shipped feature (`/bs debug` / `/bs trace` line) and the
+  tasks ending with how to confirm it in game; a development build iterates
+  on the answer.
 - Releasing is not part of a change: a release can bundle several changes and
   happens only when the user asks (see "Releasing" above).
 - `openspec/specs/` started empty (the first specs came from
@@ -413,6 +587,21 @@ Claude Code skills are installed machine-wide, so the repo only carries
     0.75: height 1024, scale and effective scale 0.75; one resolution measured,
     but 1024 = 768 / 0.75 exactly). Sizes in UI units drift with the UI scale.
     The `/bs debug` screen line shows these numbers on any setup.
+  - **Secret values restrict tainted code** (all addon code is tainted): arithmetic,
+    comparison, boolean tests, `#`, indexing and table keys on a secret value raise
+    immediately; storing it and **passing it to a native widget** are allowed. So a
+    hidden value is displayed by handing it over, never by reading it. Whether a
+    value is hidden is the client's own policy, evaluated from predicates such as
+    `SecretWhenCooldownsRestricted` (combat/encounter/PvP restrictions, with
+    per-spell overrides) - `C_Secrets.ShouldSpellCooldownBeSecret`,
+    `HasSecretRestrictions` and `issecretvalue`/`canaccessvalue` report it.
+  - **The `Cooldown` widget can be armed by addon code**, on hidden data, in
+    combat (measured 11-29, `CooldownFrameTemplate` +
+    `SetCooldownFromDurationObject`), even though Forever's API documentation
+    marks its setters Blizzard-only. The template is `CooldownFrameTemplate`;
+    `CooldownTemplate` does not exist. The template fills its parent, so a test
+    frame on `UIParent` covers the screen once armed. `StatusBar:SetTimerDuration`
+    with `Enum.StatusBarRenderMode.Radial` is also accepted from addon code.
 - The user prefers **few settings** and **faithfulness to the original** before
   adding features.
 

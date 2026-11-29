@@ -19,12 +19,14 @@ holding. This SHALL NOT hide the bar while the Poised indicator is lit.
 
 #### Scenario: Rogue at full energy
 - **WHEN** a rogue is out of combat at full energy with no combo points and no
-  Poised indicator (the aura is not on the player)
+  Poised indicator (the aura is not on the player, or it is up with no hostile
+  target selected)
 - **THEN** the bar is hidden
 
 #### Scenario: Poised is lit instead
 - **WHEN** a rogue is out of combat at full energy with no combo points and the
-  Poised indicator is lit
+  Poised indicator is lit (the aura is on the player and a hostile target is
+  selected)
 - **THEN** the bar is shown, not hidden
 
 #### Scenario: Entering combat
@@ -38,17 +40,36 @@ holding. This SHALL NOT hide the bar while the Poised indicator is lit.
 ## ADDED Requirements
 
 ### Requirement: Poised border
-While the game reports the Poised aura on the player, the energy bar SHALL mark
-its border white, SHALL stay visible whatever "Hide when idle out of combat"
-says, and SHALL use the in-combat opacity. When the aura is no longer on the
-player the border SHALL return to its normal colour and the normal opacity rules
-apply again. The indicator SHALL appear only for a player the game gives the
-aura to, and never for any other class or form.
+While the game reports the Poised aura on the player *and* the selected target is
+a hostile unit the player can attack, the energy bar's border SHALL be marked
+white, the bar SHALL stay visible and SHALL use the out-of-combat opacity (dimmed,
+never the brighter in-combat opacity). When
+either stops holding, the border and the opacity rules return to normal. The
+indicator SHALL never appear for another class or form, and SHALL stay off when
+the target's hostility cannot be determined.
 
-#### Scenario: Opener charged
-- **WHEN** a rogue is out of combat at full energy and gains Poised
-- **THEN** the bar's border is white, the bar is visible at the in-combat
-  opacity, and the bar's fill and number are unchanged
+#### Scenario: Opener charged, hostile target selected
+- **WHEN** a rogue is out of combat at full energy, gains Poised and has a
+  hostile unit selected
+- **THEN** the bar's border is white, the bar is visible at the out-of-combat
+  opacity (dimmed), and the bar's fill and number are unchanged
+
+#### Scenario: Opener charged, nothing hostile selected
+- **WHEN** a rogue has Poised up and no target, a friendly unit, or a neutral
+  unit the rogue cannot attack
+- **THEN** the border keeps its normal colour and the out-of-combat opacity rules
+  apply, so the bar may be hidden
+
+#### Scenario: Hostile target but no opener
+- **WHEN** a rogue has a hostile unit selected and Poised is not on the player
+- **THEN** the border keeps its normal colour and the out-of-combat opacity rules
+  apply
+
+#### Scenario: Target changes while the indicator is lit
+- **WHEN** the rogue targets a friendly or neutral unit, clears the target, or
+  the selected unit stops being attackable while the border is white
+- **THEN** the border returns to its normal colour, and lights again if the rogue
+  selects another hostile unit while Poised is still up
 
 #### Scenario: Opener spent
 - **WHEN** the rogue uses an Energy ability that consumes Poised
@@ -62,7 +83,7 @@ aura to, and never for any other class or form.
 
 #### Scenario: Other classes never see it
 - **WHEN** a warrior, a hunter, a druid in cat form or a rogue below the level
-  Poised is learned is out of combat at full power
+  Poised is learned is out of combat at full power with a hostile target selected
 - **THEN** the border never changes colour
 
 #### Scenario: The game does not report the aura
@@ -70,3 +91,9 @@ aura to, and never for any other class or form.
   hidden from addons
 - **THEN** the border never changes, the bar behaves exactly as it did before
   this feature, and no part of the addon is switched off
+
+#### Scenario: The target's hostility cannot be read
+- **WHEN** the attackability of the target cannot be determined because the call
+  is missing or its data is hidden from addons
+- **THEN** the indicator stays off and the bar behaves exactly as it did before
+  this feature

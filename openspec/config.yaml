@@ -39,7 +39,7 @@ rules:
     - Note any API behaviour the change relies on that has not been measured in game yet
   design:
     - Every read of a value that may be secret is guarded (issecretvalue, canaccessvalue, pcall)
-    - When the API behaviour is unknown, plan a /bs debug or /bs trace measurement first
+    - When the API behaviour is unknown, ship the guarded best guess with the measurement on the shipped feature (a /bs debug or /bs trace line) and an in-game confirmation step in the tasks; no throwaway spike tools
   specs:
     - Requirements describe in-game behaviour the player can observe, not Lua internals
   tasks:

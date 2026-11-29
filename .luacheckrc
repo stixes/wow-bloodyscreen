@@ -56,6 +56,7 @@ else
         -- units and power
         "UnitPower", "UnitPowerMax", "UnitPowerType", "UnitClass", "UnitName",
         "UnitAffectingCombat", "InCombatLockdown", "GetComboPoints", "UnitIsDead", "Enum", "IsInInstance",
+        "UnitExists", "UnitCanAttack",
         -- secret values (Midnight/Forever)
         "issecretvalue", "canaccessvalue",
         -- client info and helpers

@@ -6,13 +6,17 @@ local scripts, texs = {}, {}
 local barRejectsSecret = false -- self-check: the bar refuses secret values (a patched client)
 local function stub() return setmetatable({}, {__index=function() return function() return stub() end end}) end
 local function Tex()
-  local t = {shown=false, path=nil, w=0}
+  local t = {shown=false, path=nil, w=0, anchors={}} -- anchors pre-made: the __index below answers any missing key with a function
   function t:Show() self.shown=true end; function t:Hide() self.shown=false end
   function t:IsShown() return self.shown end
   function t:SetTexture(p) self.path=p end
   function t:SetSize(w) self.w=w end
   function t:SetVertexColor(r) self.color=r end
-  function t:SetPoint(_,_,_,x,y) self.x, self.y = x, y end
+  function t:SetPoint(point, a, b, x, y)
+    self.x, self.y = x, y -- the offsets, as the splatter placement checks read them
+    self.anchors[#self.anchors+1] = { point = point, to = a, rel = b, x = x, y = y }
+  end
+  function t:SetTexCoord(l, r, tp, b) self.texcoord = { l, r, tp, b } end -- left, right, top, bottom (never LTRB)
   function t:SetRotation(r) self.rot = r end
   setmetatable(t, {__index=function() return function() end end})
   texs[#texs+1]=t; return t
@@ -22,9 +26,63 @@ UIParent = setmetatable({GetWidth=function() return uiW end, GetHeight=function(
   GetScale=function() return uiScale end, GetEffectiveScale=function() return uiScale end}, {__index=function() return function() end end})
 GetPhysicalScreenSize = function() return 2560, 1440 end
 CreateFrame = function(_, name, parent, template)
-  local f = {w=0,h=0,name=name}
-  if parent and parent.name == "BloodyScreenForeverEnergyBar" and not template then barState.row = f end
+  if _ == "Cooldown" and noCool then error("CreateFrame: no Cooldown frames here") end
+  -- the client knows CooldownFrameTemplate only; any other name is refused
+  -- (measured 11-29: "Couldn't find inherited node 'CooldownTemplate'")
+  if _ == "Cooldown" and template and template ~= "CooldownFrameTemplate" then
+    error("CreateFrame(): Couldn't find inherited node '"..tostring(template).."'") end
+  -- a Cooldown or StatusBar straight on UIParent fills the screen once shown
+  -- (the probe did exactly that, 11-29): counted so a check can forbid it
+  if (_ == "Cooldown" or (_ == "StatusBar" and name == nil)) and parent == UIParent then onUIParent = (onUIParent or 0) + 1 end
+  local f = {w=0,h=0,name=name,parent=parent} -- parent chain: effective visibility follows the ancestors
+  if parent and parent.name == "BloodyScreenForeverEnergyBar" and not template and name ~= "BloodyScreenForeverProcRow" then barState.row = f end
+  if name == "BloodyScreenForeverProcRow" then barState.procRow = f; barState.procIcons = {} end -- icons belong to the row of their own bar instance
+  if parent and parent.name == "BloodyScreenForeverProcRow" then
+    barState.procIcons = barState.procIcons or {}
+    barState.procIcons[#barState.procIcons+1] = f
+    f.texs = {} -- track the frame's textures so Show/Hide reach them (the frame __index returns a function for missing keys, so it must be pre-created)
+    f.layers = {} -- textures by draw layer, as a real client keeps them
+    -- a real client returns a distinct texture per call, tagged with its draw
+    -- layer; the stub keeps the layers so checks can tell icon art from glow
+    function f:CreateTexture(_, layer)
+      local t = Tex(); t.layer = layer
+      rawget(self, "texs")[#rawget(self, "texs")+1] = t
+      self.layers[layer] = self.layers[layer] or {}
+      self.layers[layer][#self.layers[layer]+1] = t
+      if layer == "ARTWORK" and not rawget(self, "art") then self.art = t end
+      return t
+    end
+  end
   if template == "BackdropTemplate" then barState.border = f end -- the bar's border
+  if _ == "Cooldown" then
+    -- the game's own cooldown widget (what an action button uses). Measured
+    -- 11-29: Forever lets addon code arm it (its API docs say Blizzard-only);
+    -- coolProtected = true models a client that refuses. The stub records what
+    -- it was fed so checks can prove the addon hands the object over unread.
+    f.cooldownFeeds = {}
+    function f:SetCooldownFromDurationObject(d, clearIfZero)
+      if coolProtected then error("SetCooldownFromDurationObject: protected") end
+      rawget(self, "cooldownFeeds")[#rawget(self, "cooldownFeeds") + 1] = { d = d, clear = clearIfZero }
+    end
+    function f:SetCooldown(d)
+      if coolProtected then error("SetCooldown: protected") end
+      rawget(self, "cooldownFeeds")[#rawget(self, "cooldownFeeds") + 1] = { d = d, clear = true }
+    end
+  end
+  if _ == "StatusBar" and name == nil then
+    -- a StatusBar overlay on a proc icon: the addon's cooldown sink (the named
+    -- StatusBar is the energy bar, whose state the bar checks read). noTimer
+    -- models a client that will not animate a bar from a DurationObject an
+    -- addon handed it.
+    f.isVeil = true
+    f.timerFeeds = {}
+    function f:SetStatusBarTexture(t) self.sbTex = t end
+    function f:SetRenderMode(m) if noRadial then error("SetRenderMode: no radial mode here") end self.renderMode = m end
+    function f:SetTimerDuration(d, interp, dir)
+      if noTimer then error("SetTimerDuration: will not animate from this object") end
+      rawget(self, "timerFeeds")[#rawget(self, "timerFeeds") + 1] = { d = d, interp = interp, dir = dir }
+    end
+  end
   if name == nil and parent == nil then barState.tracer = f end -- the /bs trace frame
   if name == "BloodyScreenForeverEnergyBar" then barState.frame = f end
   function f:SetScript(n, fn)
@@ -35,25 +93,35 @@ CreateFrame = function(_, name, parent, template)
     elseif n == "OnEvent" then barState.traceEvent = fn end end
   function f:SetSize(w,h) self.w, self.h = w, h end
   function f:GetWidth() return self.w end; function f:GetHeight() return self.h end
-  function f:CreateTexture() return Tex() end
+  if not rawget(f, "CreateTexture") then function f:CreateTexture() return Tex() end end -- keep a hook-installed CreateTexture (proc icon frames)
   function f:CreateFontString() local fs = {}; function fs:SetText(s) barState.text = s end; return setmetatable(fs, {__index=function() return function() end end}) end
-  function f:SetMinMaxValues(a,b) barState.min, barState.max = a, b end
-  function f:SetValue(v) if barRejectsSecret and tostring(v) == "SECRET" then error("SetValue: secret refused") end barState.value = v end
+  -- rawget: the __index below answers any missing key with a function, so a
+  -- plain read would treat every frame as a veil
+  function f:SetMinMaxValues(a,b) if rawget(self, "isVeil") then self.minv, self.maxv = a, b else barState.min, barState.max = a, b end end
+  function f:SetValue(v) if barRejectsSecret and tostring(v) == "SECRET" then error("SetValue: secret refused") end
+    if rawget(self, "isVeil") then self.val = v else barState.value = v end end
   function f:SetShown(v) self.shown = v end
   function f:IsShown() return self.shown ~= false end
-  function f:Hide() self.shown = false end
-  function f:Show() self.shown = true end
+  function f:Hide() self.shown = false
+    if rawget(self, "texs") then for _, t in ipairs(rawget(self, "texs")) do t:Hide() end end end
+  function f:Show() self.shown = true
+    if rawget(self, "texs") then for _, t in ipairs(rawget(self, "texs")) do t:Show() end end end
   function f:SetBackdrop(bd) self.backdrop = bd end
   function f:SetBackdropBorderColor(r, g, b, a) self.bc = { r, g, b, a } end
-  function f:SetStatusBarColor(r) barState.r = r end
-  function f:SetAlpha(a) barState.alpha = a end
-  function f:SetPoint(_,_,_,x,y) if y then barState.y = y end end
+  function f:SetStatusBarColor(r, g, b, a) if rawget(self, "isVeil") then self.col = { r, g, b, a } else barState.r = r end end
+  function f:SetAlpha(a) barState.alpha = a; self.alpha = a end
+  -- keep 0 offsets: a plain truthiness test on y would drop them
+  function f:SetPoint(_,_,_,x,y) if y then barState.y = y end; self.px, self.py = x, y end
   function f:RegisterUnitEvent(e) barState.events = (barState.events or "")..e.." " end
   function f:RegisterEvent(e) barState.events = (barState.events or "")..e.." " end
   setmetatable(f, {__index=function() return function() end end})
   return f
 end
-Enum = {PowerType={ComboPoints=4}}
+Enum = {PowerType={ComboPoints=4}, -- the client's own enum table (its LuaEnum has
+  -- all three of these; the cooldown timer args are enums, not literals)
+  StatusBarRenderMode={Linear=0, Radial=1},
+  StatusBarInterpolation={Immediate=0, ExponentialEaseOut=1},
+  StatusBarTimerDirection={ElapsedTime=0, RemainingTime=1}}
 local secretPower = false
 local SECRET = setmetatable({}, {
   __add=function() error("arith on secret") end, __sub=function() error("arith on secret") end,
@@ -63,12 +131,72 @@ local SECRET = setmetatable({}, {
 local energy = 60
 local auraMode = "none" -- the Poised aura read: "aura" (found), "none", "throw" (no such call), "secret" (data hidden)
 local reportedIds = { [1328826] = true } -- which Poised spell the game reports for this player (empty: another class or form)
-C_UnitAuras = { GetPlayerAuraBySpellID = function(id)
+procReport = nil -- which proc spells the game reports (id -> name); nil: none
+local targetPresent = true -- is a unit selected at all?
+local hostileMode = "attack" -- the target read: "attack", "friendly", "throw", "secret"
+C_UnitAuras = { GetAuraDataByIndex = function(_, i) -- the index loop the aura probe walks (the field Forever's API dump has)
+  if i ~= 1 then return nil end
+  return { name = "Battle Shout", spellID = 26790 }
+end,
+ GetPlayerAuraBySpellID = function(id)
   if auraMode == "throw" then error("C_UnitAuras.GetPlayerAuraBySpellID: unknown spell") end
   if auraMode == "secret" then return SECRET end
+  if procReport and procReport[id] then return { name = procReport[id], spellID = id } end
   if auraMode == "none" or not (reportedIds and reportedIds[id]) then return nil end
   return { name = "Poised", spellID = id }
 end }
+local usableIds = nil -- which spells C_Spell.IsSpellUsable says yes to (nil: none)
+local knownIds = nil -- which spells the player has learned (nil: none). Measured
+  -- in game 11-28: Forever answers usable=true for spells the player never
+  -- learned, so the usability rung must ask this too
+local cooldowns = nil -- id -> { dur=, start=, tblDur=, secretObj= }: the cooldown the
+  -- client reports. Measured 11-29 (Halls of Thane): GetSpellCooldownDuration
+  -- answers a **LuaDurationObject**, never numbers, and the GetSpellCooldown
+  -- table's numbers are secret inside an instance
+local coolDurErr = nil -- make GetSpellCooldownDuration refuse outright
+local lackingPower = nil -- id -> what the cast lacks, as IsSpellUsable's second answer
+C_SpellBook = { IsSpellKnown = function(id) return knownIds ~= nil and knownIds[id] == true end,
+  IsSpellKnownOrInSpellBook = function(id) return knownIds ~= nil and knownIds[id] == true end }
+C_Spell = { IsSpellUsable = function(id)
+    if usableIds ~= nil and usableIds[id] == true then return true end
+    return false, (lackingPower and lackingPower[id]) or 0
+  end,
+  GetSpellCooldownDuration = function(id)
+    if coolDurErr then error("GetSpellCooldownDuration: no answer") end
+    local c = cooldowns and cooldowns[id] or {}
+    -- the shape measured 11-29 (Halls of Thane): a DurationObject, never
+    -- numbers. Its methods answer yes/no natively; secretObj models the client
+    -- refusing even those answers (which is what the numbers do in an instance)
+    local dur, start = c.dur or 0, c.start or now
+    local active = dur > 0 and (now - start) < dur
+    return {
+      IsActive = function() if c.secretObj then return SECRET end return active end,
+      IsZero = function() if c.secretObj then return SECRET end return dur == 0 end,
+      HasExpired = function() if c.secretObj then return SECRET end return dur > 0 and (now - start) >= dur end,
+      HasSecretValues = function() return c.secretObj == true end,
+      -- the percent read the probe asks about: the same client either answers it
+      -- or hides it like every other number on the object
+      GetRemainingPercent = function() if c.secretObj then return SECRET end return 0.5 end,
+    }
+  end,
+  GetSpellCooldown = function(id) -- the table shape the same call also comes as
+    local c = cooldowns and cooldowns[id]
+    if not c then return nil end
+    return { startTime = c.start, duration = c.tblDur or c.dur, isEnabled = true, modRate = 1 }
+  end,
+  GetSpellTexture = function(id) return ({ [7384] = 132223, [6572] = 132353, [402927] = 4402927 })[id] end, -- Forever answers with numeric texture ids (measured 1.60.1); the icons must accept them
+  DoesSpellExist = function(id) return id == 7384 or id == 6572 or id == 402927 end, -- vanilla Victory Rush 34428 does not exist on Forever (measured)
+  GetSpellName = function(id) return ({ [7384] = "Overpower", [6572] = "Revenge", [402927] = "Victory Rush" })[id] end,
+  GetSpellIDForSpellIdentifier = function(n) return ({ ["Overpower"] = 7384, ["Overpower!"] = 23620, ["Revenge"] = 6572, ["Revenge!"] = 20287, ["Victory Rush"] = 402927 })[n] end }
+UnitExists = function(u) return u == "target" and targetPresent end
+local canAttackCalls = 0 -- how often the bar asked about the target at all
+UnitCanAttack = function(_, u)
+  canAttackCalls = canAttackCalls + 1
+  if u ~= "target" then return false end
+  if hostileMode == "throw" then error("UnitCanAttack: patched client") end
+  if hostileMode == "secret" then return SECRET end
+  return hostileMode == "attack"
+end
 local rage = 0
 playerClass, ptype, ptoken = "ROGUE", 3, "ENERGY"
 UnitClass = function() return "Class", playerClass end
@@ -427,7 +555,7 @@ inCombatFlag = false; crit(); run(0.02); check("left combat: later crits add not
 run(ns.db.timer + 1); check("left combat: timed splatters still fade on their timer", vis() == 0)
 print = function() end; SlashCmdList.BLOODYSCREENFOREVER("test"); print = realPrint; run(0.1)
 check("/bs test previews out of combat", vis() == ns.db.max)
-run(5); ns.ClearNow()
+run(5.2); ns.ClearNow()
 
 -- Trigger tooltip tells the new story: crits are hits the target takes, from anyone
 local trig = dropdownTooltips[1] or ""
@@ -585,7 +713,7 @@ ns.db.offInRaids = false; ns.RecheckZone(); check("unticking inside: the next cr
 ns.db.offInRaids = true; ns.RecheckZone()
 print = function() end; SlashCmdList.BLOODYSCREENFOREVER("test"); print = realPrint; run(0.1)
 check("/bs test previews while disabled in a raid", vis() == ns.db.max)
-run(5); check("preview fades afterwards", vis() == 0)
+run(5.2); check("preview fades afterwards", vis() == 0)
 -- /bs debug: in effect off, zone line
 printed = {}
 print = function(...) printed[#printed+1] = table.concat({...}, " ") end
@@ -775,6 +903,7 @@ check("size: no default filled in before the conversion at login ("..tostring(b)
 b, pct = convert(346, 1024)
 check("size: 346 at UI scale 0.75 (1024 high) converts to 34% ("..tostring(pct)..")", pct == 34)
 b, pct = convert(2000, 1080); check("size: a huge saved size clamps to 100% ("..tostring(pct)..")", pct == 100)
+cls("ROGUE", 3, "ENERGY") -- the appearance tests don't care about class; ROGUE keeps /bs test from previewing proc icons
 b, pct = convert(10, 1080); check("size: a tiny saved size clamps to 5% ("..tostring(pct)..")", pct == 5)
 uiH = 2160; capture(function() fire("PLAYER_ENTERING_WORLD") end)
 check("size: converted only once, a later login on another screen keeps 5% ("..tostring(ns.db.sizePct)..")", ns.db.sizePct == 5)
@@ -827,8 +956,10 @@ uiW, uiH, uiScale = 1920, 1080, 1; capture(function() SlashCmdList.BLOODYSCREENF
 
 -- Poised border (energy-bar) -------------------------------------------------
 -- The rogue's Poised aura (spell 1328826) marks the bar's border white and
--- keeps the bar visible at the in-combat opacity. auraMode switches what the
--- game answers for that spell: "aura", "none", "throw", "secret".
+-- keeps the bar visible but dimmed (idle opacity), but only while a hostile
+-- target is selected. auraMode switches what the game answers for that spell:
+-- "aura", "none", "throw", "secret". hostileMode and targetPresent switch what
+-- it answers about the selected target.
 local function bcol()
   local c = barState.border and barState.border.bc
   return (c and c[1] == 1 and c[2] == 1 and c[3] == 1) and "white" or "normal"
@@ -843,15 +974,56 @@ check("Poised: the bar is on, nothing off ("..tostring(barState.frame:IsShown())
 check("no Poised on the player: full energy out of combat -> still hidden, border normal ("..barState.alpha..", "..bcol()..")",
     barState.alpha == 0 and bcol() == "normal" and barState.value == 100)
 check("no Poised: the debug line says none/normal ("..poisedDbg()..")",
-    poisedDbg():find("poised=none border=normal", 1, true) ~= nil)
+    poisedDbg():find("poised=none target=hostile border=normal", 1, true) ~= nil)
 
 auraMode = "aura"
 barState.onEvent(nil, "UNIT_AURA", "player")
 check("opener charged: UNIT_AURA alone turns the border white ("..bcol()..")", bcol() == "white")
-check("opener charged: the bar shows at the in-combat opacity, fill and number unchanged ("..barState.alpha..", "..tostring(barState.value)..")",
-    barState.alpha == ns.db.barAlphaCombat and barState.value == 100 and barState.max == 100)
+check("opener charged: the bar shows dimmed (idle opacity, never bright out of combat), fill and number unchanged ("..barState.alpha..", "..tostring(barState.value)..")",
+    barState.alpha == ns.db.barAlphaIdle and barState.value == 100 and barState.max == 100)
 check("Poised up: the debug line names the spell and the white border ("..poisedDbg()..")",
-    poisedDbg():find("poised=1328826 border=white", 1, true) ~= nil)
+    poisedDbg():find("poised=1328826 target=hostile border=white", 1, true) ~= nil)
+
+-- the hostile gate: aura + a target the rogue can attack, or no indicator
+hostileMode = "friendly"
+barState.onEvent(nil, "PLAYER_TARGET_CHANGED")
+check("aura up, target not attackable: the target event alone drops the border and the idle rules return ("..bcol()..", "..barState.alpha..")",
+    bcol() == "normal" and barState.alpha == 0)
+check("aura up, target not attackable: the debug line keeps the two reads apart ("..poisedDbg()..")",
+    poisedDbg():find("poised=1328826 target=none border=normal", 1, true) ~= nil)
+hostileMode = "attack"
+barState.onEvent(nil, "PLAYER_TARGET_CHANGED")
+check("hostile unit selected again while the aura is still up: lit again with no aura event ("..bcol()..", "..barState.alpha..")",
+    bcol() == "white" and barState.alpha == ns.db.barAlphaIdle)
+targetPresent = false
+local gateCalls = canAttackCalls
+barState.onEvent(nil, "PLAYER_TARGET_CHANGED")
+check("nothing selected: border normal, idle rules back, and the gate asks UnitExists before UnitCanAttack ("..bcol()..", "..barState.alpha..", "..(canAttackCalls - gateCalls)..")",
+    bcol() == "normal" and barState.alpha == 0 and canAttackCalls == gateCalls)
+targetPresent = true
+barState.onEvent(nil, "PLAYER_TARGET_CHANGED")
+check("a Sap target is a valid gate: hostile again lights the border ("..bcol()..")", bcol() == "white")
+hostileMode = "friendly"
+run(0.2) -- no event at all: the poll keeps a lit border from going stale
+check("a lit border never goes stale: with no event the poll re-reads the target and puts the border back ("..bcol()..", "..barState.alpha..")",
+    bcol() == "normal" and barState.alpha == 0)
+hostileMode = "attack" -- the rest of the section tests the aura, with a target selected
+
+-- the target read is refused: the gate latches off, the aura alone is never enough
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+PL = login(); energy = 100; auraMode = "aura"; hostileMode = "throw"
+local okGate = pcall(barState.onEvent, nil, "UNIT_AURA", "player")
+run(0.1)
+check("the target read throws: no error out of the handler, border normal, bar not switched off, idle rules intact ("..bcol()..", "..tostring(ns.off.bar)..", "..barState.alpha..")",
+    okGate and bcol() == "normal" and not ns.off.bar and barState.alpha == 0)
+check("the target read throws: the debug line says target=unavailable ("..poisedDbg()..")",
+    poisedDbg():find("poised=1328826 target=unavailable border=normal", 1, true) ~= nil)
+hostileMode = "attack"
+barState.onEvent(nil, "PLAYER_TARGET_CHANGED"); run(0.1)
+check("a refused target read latches the gate off for the session: a hostile target changes nothing ("..bcol()..")",
+    bcol() == "normal" and poisedDbg():find("target=unavailable", 1, true) ~= nil)
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+PL = login(); energy = 100; auraMode = "none"
 
 auraMode = "none"
 run(0.1) -- no event at all: the bar's poll re-reads while it is awake
@@ -859,7 +1031,7 @@ check("the read stops answering with no event: the poll puts the border back (".
     bcol() == "normal" and barState.alpha == 0)
 auraMode = "aura"; barState.onEvent(nil, "UNIT_AURA", "player")
 check("charged again after Sap or Distract: white, shown ("..bcol()..", "..barState.alpha..")",
-    bcol() == "white" and barState.alpha == ns.db.barAlphaCombat)
+    bcol() == "white" and barState.alpha == ns.db.barAlphaIdle)
 auraMode = "none"; barState.onEvent(nil, "UNIT_AURA", "player")
 check("opener spent: the aura event alone returns the border and the idle rules ("..bcol()..", "..barState.alpha..")",
     bcol() == "normal" and barState.alpha == 0)
@@ -869,8 +1041,8 @@ auraMode = "none"; enterCombat(); run(0.1) -- the game drops the aura as combat 
 check("combat starts: border normal, bar at the in-combat opacity ("..bcol()..", "..barState.alpha..")",
     bcol() == "normal" and barState.alpha == ns.db.barAlphaCombat)
 auraMode = "aura"; inCombatFlag = false; fire("PLAYER_REGEN_ENABLED"); barState.onEvent(nil, "PLAYER_REGEN_ENABLED")
-check("combat ends with the opener back: white, in-combat opacity ("..bcol()..", "..barState.alpha..")",
-    bcol() == "white" and barState.alpha == ns.db.barAlphaCombat)
+check("combat ends with the opener back: white, idle opacity ("..bcol()..", "..barState.alpha..")",
+    bcol() == "white" and barState.alpha == ns.db.barAlphaIdle)
 auraMode = "none"; barState.onEvent(nil, "PLAYER_REGEN_ENABLED"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
 
 -- combo points keep the bar shown even without Poised, and Poised does not light a warrior
@@ -881,8 +1053,8 @@ check("rogue: 2 combo points out of combat -> bar shown, border normal ("..barSt
     barState.alpha == ns.db.barAlphaIdle and bcol() == "normal" and barState.row:IsShown())
 auraMode = "aura"
 barState.onEvent(nil, "UNIT_AURA", "player") -- the game reports Poised with points on the target
-check("rogue with combo points: the aura event still lights the border and brightens it ("..bcol()..", "..barState.alpha..")",
-    bcol() == "white" and barState.alpha == ns.db.barAlphaCombat)
+check("rogue with combo points: the aura event still lights the border and keeps it visible, dimmed ("..bcol()..", "..barState.alpha..")",
+    bcol() == "white" and barState.alpha == ns.db.barAlphaIdle)
 onT2 = 0; GetComboPoints = nil; power = 0; run(1); ns.ClearNow()
 -- a class the game gives no Poised to never sees a border change, even with the
 -- read working: it answers "no such aura on this player" for every id
@@ -907,7 +1079,7 @@ check("the aura read throws: no error out of the event handler, bar not switched
     okThrow and not ns.off.bar and barState.frame:IsShown())
 check("the aura read throws: border normal, the power value still reaches SetValue, idle rules intact ("..bcol()..", "..tostring(barState.value)..", "..barState.alpha..")",
     bcol() == "normal" and barState.value == 70 and barState.alpha == ns.db.barAlphaIdle)
-check("the aura read throws: "..poisedDbg(), poisedDbg():find("poised=unavailable border=normal", 1, true) ~= nil)
+check("the aura read throws: "..poisedDbg(), poisedDbg():find("poised=unavailable target=hostile border=normal", 1, true) ~= nil)
 check("the aura read throws: nothing announced off ("..tostring(gameChanged(dbg()))..")", gameChanged(dbg()) == 0)
 auraMode = "aura"; barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
 check("a failed read latches the indicator off for the session: the answer coming back changes nothing ("..bcol()..")",
@@ -924,11 +1096,413 @@ check("the aura data is hidden: no error, border normal, bar unchanged, nothing 
     okSec and bcol() == "normal" and barState.value == 70 and barState.alpha == ns.db.barAlphaIdle
     and not ns.off.bar and #PL == 0)
 check("the aura data is hidden: the debug line says unavailable ("..poisedDbg()..")",
-    poisedDbg():find("poised=unavailable border=normal", 1, true) ~= nil)
+    poisedDbg():find("poised=unavailable target=hostile border=normal", 1, true) ~= nil)
 cls("ROGUE", 3, "ENERGY")
+
+-- warrior proc icons (proc-indicators) --------------------------------------
+-- fresh session for clean proc state (the last self-check round latched the
+-- Poised-era reads off)
+auraMode = "none"
+procReport = nil
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+login()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player"); run(0.1)
+local function procDbg() for _, l in ipairs(dbg()) do if l:find("bar: procs=") then return l end end return "" end
+local function parentShown(f) -- a real client renders a frame only when every ancestor shows too
+  local p = rawget(f, "parent")
+  while p do
+    if rawget(p, "shown") == false then return false end
+    p = rawget(p, "parent")
+  end
+  return true
+end
+
+local function glowAnchoredOnIcons()
+  -- every showing icon's glow must be anchored to that icon's own frame with a
+  -- symmetric 8 px inset (not to the row, what a 4-argument SetPoint silently
+  -- does) and cropped to the sprite sheet's halo cells (the whole sheet is the
+  -- spiky burst). The stub records texture anchors and coords.
+  local INSET = 8
+  local HALO = { 0.00781250, 0.50781250, 0.27734375, 0.52734375 }
+  local n = 0
+  for _, f in ipairs(barState.procIcons or {}) do
+    local gs = rawget(f, "layers") and rawget(rawget(f, "layers"), "BACKGROUND") or {}
+    local ok = #gs == 1
+    for _, g in ipairs(gs) do
+      local as = g and rawget(g, "anchors") or {}
+      local tl, br
+      for _, a in ipairs(as) do
+        if a.point == "TOPLEFT" and a.to == f and a.x == -INSET and a.y == INSET then tl = true end
+        if a.point == "BOTTOMRIGHT" and a.to == f and a.x == INSET and a.y == -INSET then br = true end
+      end
+      local tc = g and rawget(g, "texcoord")
+      local cropped = tc and tc[1] == HALO[1] and tc[2] == HALO[2] and tc[3] == HALO[3] and tc[4] == HALO[4]
+      if not (tl and br and cropped) then ok = false end
+    end
+    if ok then n = n + 1 end
+  end
+  return n
+end
+
+local function glowShown()
+  -- icons whose glow (the client's proc-alert art, cropped to its halo cells)
+  -- is showing, with the icon's own row and bar shown too (parentShown walks
+  -- the chain)
+  local n = 0
+  for _, f in ipairs(barState.procIcons or {}) do
+    if rawget(f, "shown") ~= false and parentShown(f) then
+      local gs = rawget(f, "layers") and rawget(rawget(f, "layers"), "BACKGROUND") or {}
+      for _, t in ipairs(gs) do
+        if t and t.shown and type(rawget(t, "path")) == "string"
+          and rawget(t, "path"):find("SpellActivationOverlay") then n = n + 1 break end
+      end
+    end
+  end
+  return n
+end
+
+local function procsShown()
+  local n = 0
+  for _, f in ipairs(barState.procIcons or {}) do
+    local t = rawget(f, "art")
+    -- numeric SetTexture paths are proc icon art only (splatters and beads use
+    -- file paths, the bar background a color texture); an icon counts only
+    -- while it and its row and the bar all show (rawget: the frame __index
+    -- answers any missing key with a function)
+    if t and t.shown and rawget(f, "shown") ~= false and parentShown(f)
+      and type(rawget(t, "path")) == "number" then n = n + 1 end
+  end
+  return n
+end
+local function procRowShown() return barState.procRow ~= nil and barState.procRow:IsShown() end
+local function procsDimmed()
+  -- showing icons drawn below full alpha (the dim hold: window open, cast
+  -- blocked). The stub records the alpha a frame was last set to; a frame that
+  -- was never set is full.
+  local n = 0
+  for _, f in ipairs(barState.procIcons or {}) do
+    local a = rawget(f, "alpha")
+    if rawget(f, "shown") ~= false and parentShown(f) and a ~= nil and a < 1 then n = n + 1 end
+  end
+  return n
+end
+check("proc row: warrior, nothing reported -> row hidden, debug none x3 ("..procDbg()..")",
+  not procRowShown() and procsShown() == 0 and procDbg():find("none none none", 1, true) ~= nil)
+local function procLogDbg() for _, l in ipairs(dbg()) do if l:find("bar: proclog=") then return l end end return "" end
+check("no fight yet: the in-combat proc sample log is empty ("..procLogDbg()..")",
+  procLogDbg():find("bar: proclog=none", 1, true) ~= nil)
+procReport = { [7384] = "overpower" }
+enterCombat(); barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("Overpower window opens: the icon shows with the spell texture, row shown ("..procsShown()..")",
+  procRowShown() and procsShown() == 1)
+check("the glow sits behind the icon as its own texture, not on the icon itself ("..glowShown()..")",
+  glowShown() == 1)
+crit(); run(0.1) -- a landed attack: the core hands the bar its in-combat proc sample
+check("a landed attack in combat samples the proc reads and records the answer, with the client's aura list and cooldown read ("..procLogDbg()..")",
+  procLogDbg():find("procs 7384a/0/0 combat=true auras=Battle Shout=26790 cool=op 7384: dur=act=false zero=true exp=false secret=false tbl=no cooling=false cdframe feed=ok", 1, true) ~= nil)
+local aurasDbg = "" for _, l in ipairs(dbg()) do if l:find("bar: procauras=") then aurasDbg = l end end
+check("the debug line lists the player auras the client reports ("..aurasDbg..")",
+  aurasDbg:find("bar: procauras=Battle Shout=26790", 1, true) ~= nil)
+check("the glow is centred on its icon: anchored to the icon frame at both corners ("..glowAnchoredOnIcons()..")",
+  glowAnchoredOnIcons() == 1)
+local glowDbg = "" for _, l in ipairs(dbg()) do if l:find("bar: glow=") then glowDbg = l end end
+check("the debug line names the glow art the client accepted ("..glowDbg..")",
+  glowDbg:find("bar: glow=IconAlert halo cells", 1, true) ~= nil)
+local function chromeTex(i)
+  -- the OVERLAY chrome texture of icon i (nil when the icon has none)
+  local f = (barState.procIcons or {})[i]
+  local ls = f and rawget(f, "layers") and rawget(rawget(f, "layers"), "OVERLAY") or {}
+  local t = ls[1]
+  if t and type(rawget(t, "path")) == "string" and rawget(t, "path"):find("UIActionButtonNormal") then return t end
+  return nil
+end
+check("the icon gets the client's button chrome as a rounded border over its edge ("..tostring(chromeTex(1) ~= nil)..")",
+  chromeTex(1) ~= nil)
+local chromeDbg = "" for _, l in ipairs(dbg()) do if l:find("bar: chrome=") then chromeDbg = l end end
+check("the debug line names the chrome art accepted and probes the candidates ("..chromeDbg..")",
+  chromeDbg:find("bar: chrome=Interface\\Buttons\\UIActionButtonNormal | UIActionButtonNormal=ok", 1, true) ~= nil)check("Overpower: the debug line names the spell id ("..procDbg()..")",
+  procDbg():find("7384 none none", 1, true) ~= nil)
+rage = 40; barState.onEvent(nil, "UNIT_POWER_FREQUENT", "player", "RAGE"); local _, awakeP = attached()
+check("an open proc window keeps the bar poll attached", awakeP)
+procReport = { [7384] = "overpower", [6572] = "revenge" }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("two windows at once: two icons side by side, fixed order, 32 px + 5 px gap ("..procsShown()..")",
+  procsShown() == 2 and barState.procIcons[1].px == 0 and barState.procIcons[2].px == 37)
+procReport = { [6572] = "revenge" }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("Overpower window closes (aura gone): back to one icon ("..procsShown()..")", procsShown() == 1)
+procReport = nil
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("window closes on its own: row hidden with icon and glow, the poll detaches again",
+  not procRowShown() and procsShown() == 0 and glowShown() == 0)
+run(0.1); local _, awakeOff = attached()
+check("no window open: the bar poll detaches", not awakeOff)
+procReport = nil
+enterCombat(); usableIds = { [7384] = true }; knownIds = { [7384] = true } -- no aura reported, but the combat usability signal says the window is open, and the player knows the spell
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("usability rung: an in-combat usable spell lights the icon without any aura ("..procsShown()..", "..procDbg()..")",
+  procRowShown() and procsShown() == 1 and procDbg():find("7384 none none", 1, true) ~= nil)
+crit(); run(0.1)
+check("the sample log records which rung answered (u = usability): "..procLogDbg(),
+  procLogDbg():find("procs 7384u/0/0 combat=true", 1, true) ~= nil)
+usableIds = { [6572] = true } -- Revenge says usable on a warrior who never learned it (measured in game 11-28)
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("a usable spell the player has not learned never lights an icon ("..procsShown()..", "..procDbg()..")",
+  not procRowShown() and procsShown() == 0 and procDbg():find("none none none", 1, true) ~= nil)
+knownIds = { [7384] = true, [6572] = true } -- the client now says the player knows it too
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("the same usable spell lights once the client says the player knows it ("..procsShown()..", "..procDbg()..")",
+  procsShown() == 1 and procDbg():find("none 6572 none", 1, true) ~= nil)
+usableIds = nil -- the window closed (cast or expired): no event reaches this frame at all
+run(0.1)
+check("usability signal ends with no event at all: the poll re-reads the showing icon and it goes",
+  not procRowShown() and procsShown() == 0)
+-- the dim hold: the spell stops being castable but the client reports a reason
+enterCombat(); usableIds = { [7384] = true }; knownIds = { [7384] = true }
+cooldowns = nil
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("bright while castable: full alpha and the glow ("..procsShown()..", dimmed "..procsDimmed()..", glow "..glowShown()..")",
+  procsShown() == 1 and procsDimmed() == 0 and glowShown() == 1)
+cooldowns = { [7384] = { dur = 4, start = now } } -- the client still says usable, but the spell is cooling (measured in game 11-28: Revenge stayed bright through its cooldown)
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("usable but cooling: the icon shows dimmed and unglowed ("..procsShown()..", dimmed "..procsDimmed()..", glow "..glowShown()..")",
+  procsShown() == 1 and procsDimmed() == 1 and glowShown() == 0)
+-- the two call shapes disagree (measured 11-29): the duration object is the
+-- primary answer and the table is only the fallback. A 0 from the table must
+-- not veto the object saying the cooldown is running
+cooldowns = { [7384] = { dur = 4, start = now, tblDur = 0 } }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("the table shape says 0 but the duration object says the cooldown runs: still dimmed ("..procsDimmed()..")",
+  procsShown() == 1 and procsDimmed() == 1)
+cooldowns = { [7384] = { dur = 4, start = now } }
+crit(); run(0.1)
+check("the sample log marks a usable-but-cooling icon (d): "..procLogDbg(),
+  procLogDbg():find("7384d", 1, true) ~= nil)
+usableIds = nil -- cast blocked by a cooldown
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("cooldown on the spell: the icon stays, dimmed and unglowed ("..procsShown()..", dimmed "..procsDimmed()..", glow "..glowShown()..")",
+  procsShown() == 1 and procsDimmed() == 1 and glowShown() == 0)
+crit(); run(0.1) -- a landed attack samples the state for the log
+check("the sample log marks a cooldown hold (c): "..procLogDbg(),
+  procLogDbg():find("7384c", 1, true) ~= nil)
+cooldowns = nil; run(0.2)
+check("cooldown gone and still not castable: the icon goes ("..procsShown()..")", procsShown() == 0)
+local coolLine = "" for _, l in ipairs(dbg()) do if l:find("bar: proccool=") then coolLine = l end end
+check("the debug line shows the cooldown the client reports per spell ("..coolLine..")",
+  coolLine:find("op 7384: dur=act=false zero=true exp=false secret=false tbl=no cooling=false cdframe feed=ok", 1, true) ~= nil)
+check("the proccool line also reports which sink this client allows ("..coolLine..")",
+  coolLine:find("cool=frame arm=ok", 1, true) ~= nil)
+-- the instance case that errored the addon 1000 times in one fight (client log
+-- 11-29): the cooldown numbers come back as secret values, and comparing one is
+-- a Lua error. Nothing may be compared before Readable has said it is readable.
+-- Measured 11-29 the same fight: the duration call answers an object whose
+-- numbers are hidden, and the table is secret too - the addon must survive both
+coolDurErr = true; cooldowns = { [7384] = { dur = 0, start = 0, tblDur = SECRET } }
+usableIds = { [7384] = true } -- the window is open; only the cooldown read is hidden
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("a refused cooldown read does not error and does not dim ("..procsShown()..", dimmed "..procsDimmed()..")",
+  procsShown() == 1 and procsDimmed() == 0)
+crit(); run(0.1)
+check("the sample still records the window through it: "..procLogDbg(),
+  procLogDbg():find("7384u", 1, true) ~= nil)
+coolLine = "" for _, l in ipairs(dbg()) do if l:find("bar: proccool=") then coolLine = l end end
+check("the debug line says the cooldown is hidden rather than crashing ("..coolLine..")",
+  coolLine:find("op 7384: dur=err tbl=secret cooling=nil cdframe feed=noobj", 1, true) ~= nil)
+coolDurErr = nil
+cooldowns = { [7384] = { dur = 4, start = now, secretObj = true, tblDur = SECRET } } -- the measured instance shape: the object is there, the client will not say what it holds
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("a duration object whose answers are secret does not error and does not dim ("..procsShown()..", dimmed "..procsDimmed()..")",
+  procsShown() == 1 and procsDimmed() == 0)
+crit(); run(0.1)
+check("the sample records it as a plain window read, not a cooldown: "..procLogDbg(),
+  procLogDbg():find("7384u", 1, true) ~= nil)
+coolLine = "" for _, l in ipairs(dbg()) do if l:find("bar: proccool=") then coolLine = l end end
+check("the debug line prints what the hidden object allows ("..coolLine..")",
+  coolLine:find("op 7384: dur=act=? zero=? exp=? secret=true tbl=secret cooling=nil cdframe feed=ok", 1, true) ~= nil)
+cooldowns = nil
+usableIds = { [7384] = true }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+usableIds = nil; cooldowns = { [7384] = { dur = 0.5, start = now } }
+run(1.0)
+check("a dim hold ends when the cooldown it reports is over ("..procsShown()..")", procsShown() == 0)
+usableIds = { [7384] = true }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+usableIds = nil; lackingPower = { [7384] = 1 } -- the client says the cast lacks rage
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("the client says the cast lacks power: the icon stays dimmed ("..procsShown()..", dimmed "..procsDimmed()..")",
+  procsShown() == 1 and procsDimmed() == 1)
+crit(); run(0.1)
+check("the sample log marks a power hold (p): "..procLogDbg(),
+  procLogDbg():find("7384p", 1, true) ~= nil)
+lackingPower = nil; usableIds = { [7384] = true }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("the cast is possible again: the icon is bright and glowed again ("..procsDimmed()..", glow "..glowShown()..")",
+  procsShown() == 1 and procsDimmed() == 0 and glowShown() == 1)
+-- the shipping sink: the game's own Cooldown widget, fed the DurationObject
+-- unread (measured 11-29: Forever lets addon code arm it, in combat, on hidden data)
+function coolOf(i) local f = (barState.procIcons or {})[i]; return f and rawget(f, "cool") end
+check("every showing proc icon carries the game's cooldown widget ("..tostring(coolOf(1) ~= nil)..")",
+  coolOf(1) ~= nil and rawget(barState.procIcons[1], "veil") == nil)
+cooldowns = { [7384] = { dur = 6, start = now, secretObj = true, tblDur = SECRET } } -- the measured fight shape
+run(0.1)
+cfl = rawget(coolOf(1), "cooldownFeeds"); clast = cfl[#cfl]
+check("a cooldown whose every answer is secret is handed to the widget whole ("..tostring(clast ~= nil and clast.d ~= nil)..")",
+  clast ~= nil and clast.d ~= nil and clast.d.HasSecretValues() == true)
+cooldowns = nil; run(0.1)
+-- the fallback where the client refuses to let addon code arm that widget: a
+-- fresh session on such a client, same fight
+coolProtected = true
+procReport = nil; run(0.1)
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+login()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
+procReport = { [7384] = "overpower" }
+enterCombat(); barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+-- the cooldown sink: inside a fight every cooldown answer is secret (measured),
+-- so the addon hands the DurationObject to a client-side widget instead of
+-- reading it. Where the Cooldown widget is refused, the sink is a radial
+-- StatusBar fed SetTimerDuration. The stub records exactly what it was fed.
+local function veilOf(i) local f = (barState.procIcons or {})[i]; return f and rawget(f, "veil") end
+local function veilFeeds() local n = 0 for _, f in ipairs(barState.procIcons or {}) do
+  local v = rawget(f, "veil"); if v then n = n + #(rawget(v, "timerFeeds") or {}) end end return n end
+check("every showing proc icon carries a cooldown overlay of its own ("..tostring(veilOf(1) ~= nil)..")",
+  veilOf(1) ~= nil)
+check("the overlay is the client's radial sweep mode over the whole icon ("..tostring(veilOf(1) and veilOf(1).renderMode)..", "..tostring(veilOf(1) and veilOf(1).minv).."/"..tostring(veilOf(1) and veilOf(1).maxv)..")",
+  veilOf(1) ~= nil and veilOf(1).renderMode == Enum.StatusBarRenderMode.Radial
+  and veilOf(1).minv == 0 and veilOf(1).maxv == 1 and veilOf(1).col[4] > 0)
+check("the overlay has a fill texture: a StatusBar without one draws nothing ("..tostring(veilOf(1) and rawget(veilOf(1), "sbTex"))..")",
+  veilOf(1) ~= nil and type(rawget(veilOf(1), "sbTex")) == "string")
+check("the cooldown is handed over, not read: the overlay was fed ("..veilFeeds()..")",
+  veilFeeds() > 0)
+cooldowns = { [7384] = { dur = 6, start = now, secretObj = true, tblDur = SECRET } } -- the measured fight shape
+local feedsBefore = veilFeeds()
+run(0.1)
+local fl = rawget(veilOf(1), "timerFeeds"); local last = fl[#fl]
+check("a cooldown whose every answer is secret is still handed over whole ("..tostring(last ~= nil and last.d ~= nil and last.d.HasSecretValues() == true)..")",
+  last ~= nil and last.d ~= nil and last.d.HasSecretValues() == true and veilFeeds() > feedsBefore)
+check("it is handed over with the timer direction that unwinds the sweep ("..tostring(last and last.dir)..")",
+  last ~= nil and last.dir == Enum.StatusBarTimerDirection.RemainingTime)
+coolDurErr = true; cooldowns = nil
+run(0.1)
+check("when the call itself is refused the overlay is cleared and hidden, not fed garbage ("..tostring(veilOf(1).val)..", shown "..tostring(veilOf(1).shown)..")",
+  veilOf(1).val == 0 and veilOf(1).shown == false)
+coolDurErr = nil
+noTimer = true -- a client that will not animate a bar from an object an addon handed it
+cooldowns = { [7384] = { dur = 6, start = now, secretObj = true, tblDur = SECRET } }
+run(0.1)
+coolLine = "" for _, l in ipairs(dbg()) do if l:find("bar: proccool=") then coolLine = l end end
+check("a client that refuses the timer keeps the icon and says so on the debug line ("..procsShown()..", "..coolLine..")",
+  procsShown() == 1 and coolLine:find("feed=seterr", 1, true) ~= nil)
+noTimer = nil
+cooldowns = nil; usableIds = nil; run(0.1)
+outOfCombat(); run(0.1)
+noCool = true -- a client with no Cooldown frames at all: the icon must work without one
+procReport = { [402927] = "victory rush" }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+local vrFrame = barState.procIcons[#barState.procIcons]
+check("Victory Rush window: icon shows, with the overlay as its sink on a client without Cooldown frames ("..procsShown()..", "..tostring(rawget(vrFrame, "cool"))..", veil "..tostring(rawget(vrFrame, "veil") ~= nil)..")",
+  procsShown() == 1 and rawget(vrFrame, "cool") == nil and rawget(vrFrame, "veil") ~= nil)
+noCool = nil
+-- a client that does let addon code arm the game's own widget gets that widget
+-- instead of the overlay: the probe measured it, ProcIcon builds it for new icons
+coolProtected = nil
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+login()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
+procReport = { [6572] = "revenge" }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+local revFrame = barState.procIcons[#barState.procIcons]
+coolLine = "" for _, l in ipairs(dbg()) do if l:find("bar: proccool=") then coolLine = l end end
+check("a client that lets addon code arm a Cooldown frame: the icon uses that widget ("..tostring(rawget(revFrame, "cool") ~= nil)..", "..tostring(rawget(revFrame, "veil"))..", "..coolLine..")",
+  procsShown() == 1 and rawget(revFrame, "cool") ~= nil and rawget(revFrame, "veil") == nil
+  and coolLine:find("arm=ok", 1, true) ~= nil and coolLine:find("cdframe feed=ok", 1, true) ~= nil)
+procReport = nil; run(0.1)
+coolProtected = true; noRadial = true -- a client whose StatusBars have no radial sweep mode
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+login()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
+procReport = { [6572] = "revenge" }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+local flatFrame = barState.procIcons[#barState.procIcons]
+local flatVeil = rawget(flatFrame, "veil")
+check("the overlay is still a drain when the client has no radial sweep mode ("..tostring(flatVeil and rawget(flatVeil, "renderMode"))..")",
+  procsShown() == 1 and flatVeil ~= nil
+  and rawget(flatVeil, "renderMode") == nil
+  and flatVeil.maxv == 1)
+noRadial = nil; coolProtected = nil
+outOfCombat(); run(0.1)
+check("combat end clears every proc icon and its glow", not procRowShown() and procsShown() == 0 and glowShown() == 0)
+procReport = { [7384] = "overpower" }
+enterCombat(); barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+switch(); run(0.1)
+check("target change re-reads: the icon stays while the game still reports the window ("..procsShown()..")",
+  procRowShown() and procsShown() == 1)
+procReport = nil
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("and it is gone once the game stops reporting it", not procRowShown() and procsShown() == 0)
+procReport = { [7384] = "overpower", [6572] = "revenge" }
+cls("ROGUE", 3, "ENERGY"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player"); run(0.1)
+check("rogue: the row never shows, even with proc auras reported", not procRowShown() and procsShown() == 0)
+procReport = { [6572] = "revenge" }
+outOfCombat()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
+rage = 0; barState.onEvent(nil, "UNIT_AURA", "player"); run(3.1)
+check("out of combat, rage at rest: bar hidden at alpha 0, the icon dimmed with it as a bar child ("..tostring(barState.alpha)..")",
+  barState.alpha == 0 and procsShown() == 1)
+procReport = nil
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1) -- old session's icons off before the reload
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+login()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
+auraMode = "secret"
+local okProcSec = pcall(barState.onEvent, nil, "UNIT_AURA", "player")
+auraMode = "none"; procReport = { [7384] = "overpower" }
+barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
+check("a hidden proc read latches every proc icon off for the session: no icon, no error, debug unavailable ("..tostring(okProcSec)..", "..procDbg()..")",
+  okProcSec and procsShown() == 0 and procDbg():find("unavailable unavailable unavailable", 1, true) ~= nil)
+procReport = nil
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+login()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
+local realProcTex = C_Spell.GetSpellTexture
+C_Spell.GetSpellTexture = nil
+procReport = { [6572] = "revenge" }
+local okProcTex = pcall(barState.onEvent, nil, "UNIT_AURA", "player"); run(0.1)
+check("no spell texture lookup: that icon latches off, no error, bar unchanged ("..tostring(okProcTex)..")",
+  okProcTex and procsShown() == 0 and not procRowShown())
+C_Spell.GetSpellTexture = realProcTex
+auraMode = "none"; procReport = nil
+-- /bs test previews the whole proc row (fresh session)
+assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
+login()
+cls("WARRIOR", 1, "RAGE"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player")
+rage = 0; run(3.1) -- out of combat, rage at rest: bar hidden at idle
+print = function() end; SlashCmdList.BLOODYSCREENFOREVER("test"); print = realPrint; run(0.1)
+check("/bs test as a warrior: all three proc icons preview, bar visible while previewing ("..procsShown()..", "..tostring(barState.alpha)..")",
+  procsShown() == 3 and procRowShown() and barState.alpha == ns.db.barAlphaCombat)
+check("each previewed proc icon has the additive glow texture behind it ("..glowShown()..")", glowShown() == 3)
+check("all three preview glows are centred on their icons ("..glowAnchoredOnIcons()..")", glowAnchoredOnIcons() == 3)
+run(5.6); local _, bOff = attached()
+check("/bs test preview ends on its timer: icons gone, bar hidden again, poll detached ("..procsShown()..", "..tostring(barState.alpha)..")",
+  procsShown() == 0 and not procRowShown() and barState.alpha == 0 and not bOff)
+cls("ROGUE", 3, "ENERGY"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player"); run(0.1)
+print = function() end; SlashCmdList.BLOODYSCREENFOREVER("test"); print = realPrint; run(0.1)
+check("/bs test as a rogue: no proc icons, splatter preview intact ("..vis()..")",
+  procsShown() == 0 and vis() == ns.db.max)
+run(5.6); ns.ClearNow()
+knownIds = { [7384] = true, [6572] = true } -- what the client says this warrior knows
+local probeLine = "" for _, l in ipairs(dbg()) do if l:find("bar: procprobe=") then probeLine = l end end
+check("/bs debug procprobe: candidate ids answered with name, texture, learned state and name-lookup ids ("..probeLine..")",
+  probeLine:find("op 7384: exist=true name=Overpower tex=yes learned=true known=Overpower=7384,Overpower!=23620", 1, true) ~= nil
+  and probeLine:find("rev 6572: exist=true name=Revenge tex=yes learned=true known=Revenge=6572,Revenge!=20287", 1, true) ~= nil
+  and probeLine:find("vr 402927: exist=true name=Victory Rush tex=yes learned=false known=Victory Rush=402927", 1, true) ~= nil)
 
 check("never idle with a splatter on screen (incl. self-check): "..idleViolations.." violations", idleViolations == 0)
 
+check("no cooldown or overlay frame is ever made on UIParent: it would cover the screen ("..tostring(onUIParent or 0)..")", (onUIParent or 0) == 0)
+SlashCmdList.BLOODYSCREENFOREVER("debug")
+check("the debug block says when the running code was loaded, to spot a missed /reload ("..tostring(BloodyScreenForeverDB.debug and BloodyScreenForeverDB.debug[1])..")",
+  tostring(BloodyScreenForeverDB.debug and BloodyScreenForeverDB.debug[1]):find("%(code loaded %d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d%)") ~= nil)
 if failures > 0 then
     print(("%d check(s) failed"):format(failures))
     os.exit(1)
