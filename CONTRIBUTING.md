@@ -265,8 +265,7 @@ and per icon `<cdframe|veil-radial|veil-flat|veil-err|none> feed=`: which sink
 that icon got and how the last feed went. Each icon also gets
 the client's **button chrome** as an OVERLAY texture (user note 11-29: "round
 our borders!") - first accepted candidate of `PROC_CHROME` (classic
-`UIActionButtonNormal`, then the modern glow-border frame art); `bar: chrome=`
-reports the accepted art and probes both candidates. `ignoreGCD = true`
+`UIActionButtonNormal`, then the modern glow-border frame art). `ignoreGCD = true`
 keeps the global cooldown out: dimming on the GCD would flicker the icon on
 every swing. `bar: proccool=` prints what
 the client reports per candidate id (`dur=act=… zero=… exp=… secret=…
@@ -293,11 +292,8 @@ re-read the windows. `procPainted` keeps the bar's poll attached while an icon s
 so its opacity follows the bar; no per-frame work otherwise. `/bs debug` has a
 `bar: procs=<id|none|unavailable> x3 (warrior=<bool> painted=<bool>)` line,
 where `none` vs `unavailable` tells "looked, not reported" from "read refused".
-A second line `bar: procprobe=op <id>: exist=.. name=.. tex=.. known=.. | rev
-... | vr ...` asks the client about the candidate spells themselves, and about
-the ids it knows their *names* under (the proc aura is often a separate spell,
-`Overpower!`); it runs only when `/bs debug` runs. Measured with it on 1.60.1:
-`GetSpellTexture` answers with a **numeric texture id** (Overpower 132223,
+Measured on 1.60.1 with a since-removed `/bs debug` probe of the candidate
+spells: `GetSpellTexture` answers with a **numeric texture id** (Overpower 132223,
 Revenge 132353), not a path, so the icon accepts either; vanilla Victory Rush
 34428 `exist=false` - Forever's is 402927 (its own wowhead page, corroborated
 by an addon changelog). Name lookups only answered for `Overpower`/`Overpower!`

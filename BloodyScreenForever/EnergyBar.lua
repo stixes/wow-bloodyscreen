@@ -37,14 +37,13 @@ local POISED_IDS = { 1328826 }
 -- the same guarded shape as Poised. The ids are the vanilla spells; Forever
 -- may use its own, and /bs debug's procs= line reports which id answered.
 local PROCS = {
-    { key = "op", ids = { 7384 }, probeNames = { "Overpower", "Overpower!" } },
-    { key = "rev", ids = { 6572 }, probeNames = { "Revenge", "Revenge!", "Revenge Ready" } },
+    { key = "op", ids = { 7384 } },
+    { key = "rev", ids = { 6572 } },
     -- Forever renumbered Victory Rush (vanilla 34428 does not exist there):
-    -- 402927, measured through /bs debug's probe reports and addon changelogs
+    -- 402927, measured in game and corroborated by addon changelogs
     -- afterCombat: the window and the cooldown outlast the fight (the kill is
     -- what ends it), so the icon keeps showing out of combat (user, 11-30)
-    { key = "vr", ids = { 402927 }, probeNames = { "Victory Rush", "Victory Rush!", "Victorious" },
-      afterCombat = true },
+    { key = "vr", ids = { 402927 }, afterCombat = true },
 }
 local PROC_W, PROC_H, PROC_GAP = 32, 32, 5
 -- glow behind the proc icons: the client's proc-alert texture, cropped to the
@@ -57,8 +56,7 @@ local PROC_GLOW_HALO = { left = 0.00781250, right = 0.50781250, top = 0.27734375
 local PROC_GLOW_INSET, PROC_GLOW_ALPHA = 8, 0.8
 -- button chrome candidates for a rounded border on each icon: classic button
 -- frame first, then the modern glow-border frame (its art is the client's own
--- rounded frame shape). Which one the client accepts is recorded for /bs
--- debug; none accepted leaves the icon square.
+-- rounded frame shape). None accepted leaves the icon square.
 local PROC_CHROME = { "Interface\\Buttons\\UIActionButtonNormal",
                       "Interface\\TalentFrame\\GlowUnitFrameBorderNormal" }
 -- the cooldown swipe, drawn by the client: a StatusBar over the icon, fed the
@@ -91,8 +89,6 @@ local procRung = {}      -- key -> which rung answered it: "aura" or "usable"
 local procDim = {}       -- key -> hold the icon dimmed until this GetTime()
 local procKnown = {}     -- key -> false once that proc's read proves unusable
 local procPainted = false -- any icon actually showing
-local procGlowArt        -- set once the client accepts the glow art (for /bs debug)
-local procChromeArt      -- set once the client accepts a button-chrome border
                          -- texture for the icons (for /bs debug)
 local procPreview = false -- /bs test: previewing the row, not a real proc
 local previewUntil = 0
@@ -411,10 +407,7 @@ local function ProcIcon(entry)
         if pcall(f.glow.SetTexture, f.glow, PROC_GLOW_ART) then
             local okC = pcall(f.glow.SetTexCoord, f.glow,
                 PROC_GLOW_HALO.left, PROC_GLOW_HALO.right, PROC_GLOW_HALO.top, PROC_GLOW_HALO.bottom)
-            if okC then
-                lit = true
-                procGlowArt = PROC_GLOW_ART
-            end
+            lit = okC
         end
         if lit then
             f.glow:SetBlendMode("ADD")
@@ -436,7 +429,6 @@ local function ProcIcon(entry)
                 f.border:SetAllPoints(f)
             end)
             if okB then
-                procChromeArt = art
                 f.border:Show()
                 break
             end
@@ -936,55 +928,6 @@ ProcCoolDbg = function()
     return table.concat(out, " | ")
 end
 
--- For /bs debug: which button-chrome border art the client accepts for the
--- proc icons (the rounded frame the action buttons have). Presence probes
--- only; runs only when /bs debug runs.
-local function ProcChromeProbe()
-    local out = {}
-    for _, art in ipairs(PROC_CHROME) do
-        local ok = pcall(function()
-            local f = CreateFrame("Frame", nil, UIParent)
-            local t = f:CreateTexture()
-            t:SetTexture(art)
-        end)
-        out[#out + 1] = art:match("([^\\]+)$") .. "=" .. (ok and "ok" or "no")
-    end
-    return table.concat(out, " ")
-end
-
--- For /bs debug: what the client says about the candidate spells themselves -
--- do the ids exist, what are they called, is there a texture. Presence and
--- strings only, every call behind a pcall; run only when /bs debug runs.
-local function ProcProbe()
-    local out = {}
-    for _, entry in ipairs(PROCS) do
-        local id = entry.ids[1]
-        local okE, ex = pcall(function() return C_Spell and C_Spell.DoesSpellExist(id) end)
-        local okN, nm = pcall(function() return C_Spell and C_Spell.GetSpellName(id) end)
-        local okT, tx = pcall(function() return C_Spell and C_Spell.GetSpellTexture(id) end)
-        -- learned: does the client say the *player* knows this spell. The
-        -- usability rung needs it (measured 11-28: IsSpellUsable answers yes
-        -- for spells the player has not learned)
-        local okK, kn = pcall(function() return C_SpellBook and C_SpellBook.IsSpellKnown(id) end)
-        -- name lookups: which ids the client knows these spells under (the
-        -- proc aura may be a different spell from the ability)
-        local found, err = {}, false
-        for _, n in ipairs(entry.probeNames) do
-            local okI, nid = pcall(C_Spell.GetSpellIDForSpellIdentifier, n)
-            if not okI then err = true
-            elseif type(nid) == "number" and nid > 0 then found[#found + 1] = n .. "=" .. nid end
-        end
-        out[#out + 1] = ("%s %s: exist=%s name=%s tex=%s learned=%s known=%s"):format(
-            entry.key, id,
-            okE and tostring(ex) or "err",
-            okN and (type(nm) == "string" and nm or tostring(nm)) or "err",
-            okT and (type(tx) == "string" or type(tx) == "number") and "yes" or tostring(tx),
-            okK and tostring(kn) or "err",
-            #found > 0 and table.concat(found, ",") or (err and "err" or "none"))
-    end
-    return table.concat(out, " | ")
-end
-
 -- For /bs debug: everything the "hide when full" decision looks at.
 function ns.BarDebug()
     local function V(f, ...)
@@ -1019,7 +962,6 @@ function ns.BarDebug()
                 ProcDbgWord("op"), ProcDbgWord("rev"), ProcDbgWord("vr"),
             }, " "),
             tostring(procWarrior), tostring(procPainted)),
-        ("bar: procprobe=%s"):format(ProcProbe()),
         -- what the client says the player actually has: the ids of the auras
         -- up on the buff bar right now (a proc aura is often its own spell)
         ("bar: procauras=%s"):format(ProcAurasProbe()),
@@ -1033,13 +975,6 @@ function ns.BarDebug()
         -- the read latched off; the first sample of each fight also lists the
         -- auras the client reports on the player
         ("bar: proclog=%s"):format(#procLog > 0 and table.concat(procLog, " | ") or "none"),
-        -- which glow art the client accepted (a first icon that never showed
-        -- leaves this unset: nothing was ever attempted)
-        ("bar: glow=%s"):format(procGlowArt and "IconAlert halo cells" or "none"),
-        -- which button-chrome border art the icons got, and what the client
-        -- says about Cooldown frames right now (secure state, probe, templates)
-        ("bar: chrome=%s | %s"):format(
-            tostring(procChromeArt or "none"), ProcChromeProbe()),
     }
 end
 

@@ -1205,9 +1205,6 @@ check("the debug line lists the player auras the client reports ("..aurasDbg..")
   aurasDbg:find("bar: procauras=Battle Shout=26790", 1, true) ~= nil)
 check("the glow is centred on its icon: anchored to the icon frame at both corners ("..glowAnchoredOnIcons()..")",
   glowAnchoredOnIcons() == 1)
-local glowDbg = "" for _, l in ipairs(dbg()) do if l:find("bar: glow=") then glowDbg = l end end
-check("the debug line names the glow art the client accepted ("..glowDbg..")",
-  glowDbg:find("bar: glow=IconAlert halo cells", 1, true) ~= nil)
 local function chromeTex(i)
   -- the OVERLAY chrome texture of icon i (nil when the icon has none)
   local f = (barState.procIcons or {})[i]
@@ -1218,9 +1215,7 @@ local function chromeTex(i)
 end
 check("the icon gets the client's button chrome as a rounded border over its edge ("..tostring(chromeTex(1) ~= nil)..")",
   chromeTex(1) ~= nil)
-local chromeDbg = "" for _, l in ipairs(dbg()) do if l:find("bar: chrome=") then chromeDbg = l end end
-check("the debug line names the chrome art accepted and probes the candidates ("..chromeDbg..")",
-  chromeDbg:find("bar: chrome=Interface\\Buttons\\UIActionButtonNormal | UIActionButtonNormal=ok", 1, true) ~= nil)check("Overpower: the debug line names the spell id ("..procDbg()..")",
+check("Overpower: the debug line names the spell id ("..procDbg()..")",
   procDbg():find("7384 none none", 1, true) ~= nil)
 rage = 40; barState.onEvent(nil, "UNIT_POWER_FREQUENT", "player", "RAGE"); local _, awakeP = attached()
 check("an open proc window keeps the bar poll attached", awakeP)
@@ -1491,11 +1486,6 @@ check("/bs test as a rogue: no proc icons, splatter preview intact ("..vis()..")
   procsShown() == 0 and vis() == ns.db.max)
 run(5.6); ns.ClearNow()
 knownIds = { [7384] = true, [6572] = true } -- what the client says this warrior knows
-local probeLine = "" for _, l in ipairs(dbg()) do if l:find("bar: procprobe=") then probeLine = l end end
-check("/bs debug procprobe: candidate ids answered with name, texture, learned state and name-lookup ids ("..probeLine..")",
-  probeLine:find("op 7384: exist=true name=Overpower tex=yes learned=true known=Overpower=7384,Overpower!=23620", 1, true) ~= nil
-  and probeLine:find("rev 6572: exist=true name=Revenge tex=yes learned=true known=Revenge=6572,Revenge!=20287", 1, true) ~= nil
-  and probeLine:find("vr 402927: exist=true name=Victory Rush tex=yes learned=false known=Victory Rush=402927", 1, true) ~= nil)
 
 check("never idle with a splatter on screen (incl. self-check): "..idleViolations.." violations", idleViolations == 0)
 

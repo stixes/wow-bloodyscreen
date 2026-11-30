@@ -111,8 +111,7 @@ instead. Each icon SHALL also carry the client's own button frame over its edge
 #### Scenario: Button chrome on the icon
 - **WHEN** a proc icon appears and the client accepts its own button-frame
   texture
-- **THEN** the icon is framed by that chrome, and `/bs debug` (`bar: chrome=`)
-  names it
+- **THEN** the icon is framed by that chrome
 - **AND WHEN** the client accepts none of the candidates
 - **THEN** the icon keeps its plain square edge and nothing else changes
 
