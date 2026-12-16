@@ -4,6 +4,10 @@ Each release reads its notes from the `## <version>` section matching
 `## Version` in the TOC (tools/release.sh). Markdown. Features land under
 `## Unreleased`; at release time that heading becomes the version.
 
+## 0.21.2
+
+* Updated for WoW Forever 1.60.2.
+
 ## 0.21.1
 
 * Warrior: the **Victory Rush** icon now stays after combat ends, so you can still heal with it after the kill that ended the fight.
