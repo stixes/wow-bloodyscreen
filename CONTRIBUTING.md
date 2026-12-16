@@ -103,8 +103,20 @@ a part back on (the settings panel needs a `/reload`).
   of the smaller one's width. If the area is too crowded for that (many large
   splatters), the best spot found is used. "Avoid the centre" always wins over
   spacing.
-- **Fading.** A splatter fades through the 10 pre-faded files in 0.5 s, drawn
-  with `MOD` blending so the blood stains the scene rather than covering it.
+- **Fading.** A splatter shows from the full-strength file (`SplatterN_1`) and
+  fades by dimming its texture alpha over 0.5 s (`FADE_TIME`, 1/FADE_TIME per
+  second), drawn with `MOD` blending so the blood stains the scene rather than
+  covering it. This is the original's 0.5 s walk through the 10 pre-faded files
+  exactly: under MOD, alpha `d` on the full-strength art equals the file of
+  density `d` per pixel (the harness has the identity check), and the fade
+  loads no files mid-way. The file walk flickered in game (reported 12-2026:
+  every fade-out blinked during the fade; the alpha fade, which loads nothing
+  mid-fade, is smooth in game - confirmed). Whether the blink is unloaded
+  frames or re-draws is not measured; preloading the steps was not tried.
+  Alpha reaches 0 before hiding, so the fade no longer ends on step 10's
+  remaining 10% blood either.
+  A fade-in (target switch) starts at alpha 0 and rises; a fade-out started
+  during a fade-in turns around from the current alpha.
 - **Combo points.** Slots 1..N are shown for N points. Slots above N fade.
   On Forever, combo points are tied to the target (as in vanilla). The count
   comes from `GetComboPoints("player", "target")`, polled while there is
@@ -337,7 +349,9 @@ so a proc window that has its own spell id can be found and added to `PROCS`.
 
 All textures are new, made by the scripts in `tools/`. The splatters use the
 original's format, so they draw the same way: 5 shapes × 10 pre-faded steps,
-256×256 RLE TGA, red on white, drawn with `MOD` blending.
+256×256 RLE TGA, red on white, drawn with `MOD` blending. Drawing uses only the
+full-strength step (`_1`); fading dims its alpha (see "Fading"), so the other
+nine pre-faded steps ship unused for now.
 
 ## Working on this project
 

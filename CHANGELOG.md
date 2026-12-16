@@ -4,6 +4,10 @@ Each release reads its notes from the `## <version>` section matching
 `## Version` in the TOC (tools/release.sh). Markdown. Features land under
 `## Unreleased`; at release time that heading becomes the version.
 
+## Unreleased
+
+* Everyone: splatter fade-outs no longer flicker while fading, most visibly with the crit triggers. The fade used to switch between several pre-darkened copies of the splatter image; it now dims one image evenly over the same 0.5 s. The blood looks the same, nothing loads while a splatter fades, and no new setting was added. Seen in game: smooth fade-outs.
+
 ## 0.21.1
 
 * Warrior: the **Victory Rush** icon now stays after combat ends, so you can still heal with it after the kill that ended the fight.

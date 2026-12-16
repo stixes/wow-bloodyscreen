@@ -6,8 +6,10 @@
 -- Kept from the original: fixed texture slots (slot i always uses shape
 -- (i % 5) + 1), 266 px x scale, random rotation, a centred drawing area that
 -- splatters are placed inside (the original's 500x500; here 80% x 80% of the
--- screen), MOD blending, a 0.5 s fade through the ten pre-faded files, and the
--- four original triggers with their rules, plus Automatic.
+-- screen), MOD blending, a 0.5 s fade by dimming the full-strength texture's
+-- alpha (identical to the original's walk through the ten pre-faded files under
+-- MOD - see the harness identity check - and it loads no files mid-fade), and
+-- the four original triggers with their rules, plus Automatic.
 --
 -- Changed because the API is gone on Midnight/Forever:
 --   Combo points: UNIT_COMBO_POINTS is gone; GetComboPoints("player", "target")
@@ -25,8 +27,8 @@ local ADDON, ns = ...
 local PREFIX = "|cffb01010BloodyScreen|r: "
 
 local TEX_PATH = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\Splatters\\Splatter"
-local SHAPES, STEPS = 5, 10
-local FADE_STEP = 0.05     -- s per pre-faded step: 10 steps = the original's 0.5 s fade
+local SHAPES = 5 -- splatter shapes; the art has 10 pre-faded files per shape, the fade no longer walks them (it dims alpha over FADE_TIME)
+local FADE_TIME = 0.5      -- s, full alpha to 0: the original's 10 x 0.05 s fade through the pre-faded files
 local MAX_SLOTS = 20
 local CENTRE_ZONE = 0.20   -- "avoid the centre": centred zone, this share of screen width and height
 local SETTINGS_VERSION = 11 -- 10: strict removed (crits from anyone); 11: size in % of screen height
@@ -150,7 +152,7 @@ local function ResolveMode()
     mode = m
     return changed
 end
-local slots = {}        -- [0..max-1] = { tex, shape, step, fading, fadingIn, nextStep, timer }
+local slots = {}        -- [0..max-1] = { tex, shape, alpha, fadeDir, timer }
 local ghosts = {}       -- textures detached from slots on a target switch, fading out
 local texPool = {}      -- spare textures
 local lastTargetSwitch = -1
@@ -237,7 +239,7 @@ end
 local function Slot(i)
     local s = slots[i]
     if not s then
-        s = { tex = NewTex(), shape = (i % SHAPES) + 1, step = 1, fading = false, timer = 0 }
+        s = { tex = NewTex(), shape = (i % SHAPES) + 1, alpha = 1, fadeDir = 0, timer = 0 }
         slots[i] = s
     end
     return s
@@ -261,7 +263,7 @@ PlaceSplatter = function(i, size, rw, rh)
     local zy = UIParent:GetHeight() * CENTRE_ZONE / 2
     local others = {}
     for j, o in pairs(slots) do
-        if j ~= i and j < db.max and o.tex:IsShown() and not o.fading then
+        if j ~= i and j < db.max and o.tex:IsShown() and o.fadeDir >= 0 then
             others[#others + 1] = o
         end
     end
@@ -293,19 +295,17 @@ BaseSize = function()
     return (db.sizePct or ns.DEFAULTS.sizePct) / 100 * UIParent:GetHeight()
 end
 
--- fadeIn: step in from nearly white (target switch) instead of appearing at once (hit).
+-- fadeIn: step in from invisible (target switch) instead of appearing at once (hit).
 local function ShowSlot(i, fadeIn)
     local s = Slot(i)
     local w, h = area:GetWidth(), area:GetHeight()
     -- a little random size per splatter (new), then the original's clamp to the drawing area
     local size = math.min(BaseSize() * (1 - SIZE_VARIATION + math.random() * 2 * SIZE_VARIATION), w, h)
-    s.fading = false
-    if fadeIn then
-        s.step, s.fadingIn, s.nextStep = STEPS, true, GetTime() + FADE_STEP
-    else
-        s.step, s.fadingIn = 1, false
-    end
-    s.tex:SetTexture(TEX_PATH .. s.shape .. "_" .. s.step)
+    -- the full-strength art: the fade dims alpha from here, one file load per show
+    s.tex:SetTexture(TEX_PATH .. s.shape .. "_1")
+    s.alpha = fadeIn and 0 or 1
+    s.tex:SetAlpha(s.alpha)
+    s.fadeDir = fadeIn and 1 or 0
     s.tex:SetRotation(math.rad(math.random(360)))
     s.tex:SetSize(size, size)
     local rw, rh = math.max(1, w - size), math.max(1, h - size)
@@ -317,17 +317,16 @@ local function ShowSlot(i, fadeIn)
     Wake()
 end
 
+-- Start (or continue) the fade-out; a fade-in in progress turns around from
+-- wherever its alpha is.
 local function StartFade(i)
     local s = slots[i]
-    if s and s.tex:IsShown() and not s.fading then
-        s.fading, s.fadingIn = true, false -- a fade-in in progress turns around
-        s.nextStep = GetTime() + FADE_STEP
-    end
+    if s and s.tex:IsShown() and s.fadeDir >= 0 then s.fadeDir = -1 end
 end
 
 local function HideSlot(s)
     s.tex:Hide()
-    s.fading, s.fadingIn, s.timer = false, false, 0
+    s.fadeDir, s.timer, s.alpha = 0, 0, 1
 end
 
 -- Target switch: detach every visible splatter into a ghost that fades out,
@@ -335,7 +334,7 @@ end
 local function DetachAll()
     for _, s in pairs(slots) do
         if s.tex:IsShown() then
-            ghosts[#ghosts + 1] = { tex = s.tex, shape = s.shape, step = s.step, nextStep = GetTime() + FADE_STEP }
+            ghosts[#ghosts + 1] = { tex = s.tex, alpha = s.alpha, fadeDir = -1 }
             s.tex = NewTex()
             HideSlot(s)
         end
@@ -436,8 +435,9 @@ Sleep = function()
 end
 function ns.SplattersAwake() return awake end
 
-AreaUpdate = function()
+AreaUpdate = function(_, elapsed)
     if not db then Sleep() return end
+    elapsed = elapsed or 0 -- the client hands OnUpdate the frame time
     local now = GetTime()
     if previewUntil > 0 then
         if now < previewUntil then return end -- stays awake: the preview is pending
@@ -457,7 +457,7 @@ AreaUpdate = function()
     elseif mode == "crittimed" then
         for i = 0, db.max - 1 do
             local s = slots[i]
-            if s and s.timer > 0 and s.timer < now - db.timer and not s.fading then
+            if s and s.timer > 0 and s.timer < now - db.timer and s.fadeDir == 0 then
                 s.timer = 0
                 StartFade(i)
             end
@@ -468,34 +468,31 @@ AreaUpdate = function()
             FadeAll()
         end
     end
-    -- fading: one pre-faded step every FADE_STEP, hide after the last
+    -- fading: alpha moves at 1/FADE_TIME per second, hide when it reaches 0
     for _, s in pairs(slots) do
-        if s.fading and now >= s.nextStep then
-            s.step = s.step + 1
-            if s.step > STEPS then
+        if s.fadeDir ~= 0 and elapsed > 0 then
+            s.alpha = s.alpha + s.fadeDir * elapsed / FADE_TIME
+            if s.alpha <= 0 then
                 HideSlot(s)
                 critCount = 0 -- as the original: a finished fade resets the crit count
+            elseif s.alpha >= 1 then
+                s.alpha, s.fadeDir = 1, 0
+                s.tex:SetAlpha(1)
             else
-                s.tex:SetTexture(TEX_PATH .. s.shape .. "_" .. s.step)
-                s.nextStep = now + FADE_STEP
+                s.tex:SetAlpha(s.alpha)
             end
-        elseif s.fadingIn and now >= s.nextStep then
-            s.step = s.step - 1
-            s.tex:SetTexture(TEX_PATH .. s.shape .. "_" .. s.step)
-            if s.step <= 1 then s.fadingIn = false else s.nextStep = now + FADE_STEP end
         end
     end
     for i = #ghosts, 1, -1 do
         local g = ghosts[i]
-        if now >= g.nextStep then
-            g.step = g.step + 1
-            if g.step > STEPS then
+        if elapsed > 0 then
+            g.alpha = g.alpha + g.fadeDir * elapsed / FADE_TIME
+            if g.alpha <= 0 then
                 g.tex:Hide()
                 texPool[#texPool + 1] = g.tex
                 table.remove(ghosts, i)
             else
-                g.tex:SetTexture(TEX_PATH .. g.shape .. "_" .. g.step)
-                g.nextStep = now + FADE_STEP
+                g.tex:SetAlpha(g.alpha)
             end
         end
     end
@@ -708,7 +705,7 @@ local function TraceSample()
         { "UnitIsDead(target)", TV(UnitIsDead, "target") },
         { "baubles", tostring(ns.baubleCount) },
         { "splatters", (function() local n = 0 for i = 0, db.max - 1 do
-            local s = slots[i] if s and s.tex:IsShown() and not s.fading then n = n + 1 end end return tostring(n) end)() },
+            local s = slots[i] if s and s.tex:IsShown() and s.fadeDir >= 0 then n = n + 1 end end return tostring(n) end)() },
     }
 end
 

@@ -9,7 +9,7 @@ local function Tex()
   local t = {shown=false, path=nil, w=0, anchors={}} -- anchors pre-made: the __index below answers any missing key with a function
   function t:Show() self.shown=true end; function t:Hide() self.shown=false end
   function t:IsShown() return self.shown end
-  function t:SetTexture(p) self.path=p end
+  function t:SetTexture(p) self.path=p; self.sets = (rawget(self,"sets") or 0) + 1 end -- counted: a fade that swaps files would show up as sets > 1
   function t:SetSize(w) self.w=w end
   function t:SetVertexColor(r) self.color=r end
   function t:SetPoint(point, a, b, x, y)
@@ -18,6 +18,7 @@ local function Tex()
   end
   function t:SetTexCoord(l, r, tp, b) self.texcoord = { l, r, tp, b } end -- left, right, top, bottom (never LTRB)
   function t:SetRotation(r) self.rot = r end
+  function t:SetAlpha(a) self.alpha = a end -- recorded: the fade checks read it (the old code never touched it)
   setmetatable(t, {__index=function() return function() end end})
   texs[#texs+1]=t; return t
 end
@@ -86,14 +87,21 @@ CreateFrame = function(_, name, parent, template)
   if name == nil and parent == nil then barState.tracer = f end -- the /bs trace frame
   if name == "BloodyScreenForeverEnergyBar" then barState.frame = f end
   function f:SetScript(n, fn)
-    if self.name == "BloodyScreenForeverFrame" then scripts[n] = fn
+    if self.name == "BloodyScreenForeverFrame" then scripts.frame = self; scripts[n] = fn
     elseif self.name == "BloodyScreenForeverEnergyBar" then
       if n == "OnEvent" then barState.onEvent = fn else barState.onUpdate = fn end
     elseif n == "OnUpdate" then barState.traceUpdate = fn
     elseif n == "OnEvent" then barState.traceEvent = fn end end
   function f:SetSize(w,h) self.w, self.h = w, h end
   function f:GetWidth() return self.w end; function f:GetHeight() return self.h end
-  if not rawget(f, "CreateTexture") then function f:CreateTexture() return Tex() end end -- keep a hook-installed CreateTexture (proc icon frames)
+  -- splatter textures: record parent frame and draw layer, as a real client tags
+  -- them (the idle violation check tells the splatter frame's textures from the
+  -- preview's ghost textures)
+  if not rawget(f, "CreateTexture") then function f:CreateTexture(_, layer) local t = Tex()
+    t.frame, t.layer = self, layer
+    rawset(self, "texs", rawget(self, "texs") or {})
+    rawget(self, "texs")[#rawget(self, "texs") + 1] = t
+    return t end end -- keep a hook-installed CreateTexture (proc icon frames)
   function f:CreateFontString() local fs = {}; function fs:SetText(s) barState.text = s end; return setmetatable(fs, {__index=function() return function() end end}) end
   -- rawget: the __index below answers any missing key with a function, so a
   -- plain read would treat every frame as a veil
@@ -249,10 +257,14 @@ assert(loadfile(dir.."/EnergyBar.lua"))("BloodyScreenForever", ns)
 assert(loadfile(dir.."/Options.lua"))("BloodyScreenForever", ns)
 local function fire(e,...) scripts.OnEvent(nil,e,...) end
 local function vis() local n=0 for _,t in ipairs(texs) do if t.shown and tostring(rawget(t,"path")):find("Splatter") then n=n+1 end end return n end
-local idleViolations = 0 -- frames that ended with a splatter on screen but no splatter OnUpdate attached
+local function alphaOf(t) return tonumber(rawget(t,"alpha")) or -1 end -- -1: a code path that never set alpha
+local idleViolations = 0 -- frames that ended with a splatter on the drawing area but no splatter OnUpdate attached
 local function run(sec) for _=1,math.floor(sec/0.02) do now=now+0.02; local q = nextFrame; nextFrame = {}; for _,fn in ipairs(q) do fn() end
-  if scripts.OnUpdate then scripts.OnUpdate() end; if barState.onUpdate then barState.onUpdate(nil, 0.02) end
-  if vis() > 0 and scripts.OnUpdate == nil then idleViolations = idleViolations + 1 end end end
+  if scripts.OnUpdate then scripts.OnUpdate(nil, 0.02) end; if barState.onUpdate then barState.onUpdate(nil, 0.02) end -- the client hands OnUpdate the elapsed time
+  local awake = 0 -- only the drawing area's own textures count: preview ghosts fade detached from it
+  for _,t in ipairs(texs) do if t.shown and t.frame == scripts.frame and t.layer == "BACKGROUND"
+    and tostring(rawget(t,"path")):find("Splatter") then awake = awake + 1 end end
+  if awake > 0 and scripts.OnUpdate == nil then idleViolations = idleViolations + 1 end end end
 local function shapes() local s={} for _,t in ipairs(texs) do if t.shown and tostring(rawget(t,"path")):find("Splatter") then s[#s+1]=t.path:match("Splatter(%d_%d+)") end end return table.concat(s,",") end
 local function cp(n) power=n; fire("UNIT_POWER_UPDATE","player","COMBO_POINTS"); run(0.02) end
 local function crit() fire("UNIT_COMBAT","target","WOUND","CRITICAL",1234,1) end
@@ -272,7 +284,11 @@ check("size: a saved 300 on a 1080-high screen converts to 28% at login, old key
 for i=1,5 do cp(i) end
 check("combo 5 points -> 5 visible, slot shapes 1..5 at step 1: "..shapes(), vis()==5 and shapes()=="1_1,2_1,3_1,4_1,5_1")
 cp(2); run(0.6); check("combo spend to 2 -> 2 visible after 0.5s fade", vis()==2)
-cp(0); run(0.2); check("mid-fade still visible", vis()==2); run(0.4); check("combo 0 -> none", vis()==0)
+do local maxSets, n = 0, 0 for _,t in ipairs(texs) do if tostring(rawget(t,"path")):find("Splatter") then n = n + 1
+  maxSets = math.max(maxSets, t.sets or 0) end end
+check("fade: a splatter is SetTexture'd exactly once, ever (no file loads mid-fade: "..n.." splatters, max "..maxSets.." set(s) each)", n == 5 and maxSets == 1) end
+cp(0); run(0.2); do local mfa = alphaOf(scripts.frame.texs[1])
+check("mid-fade still visible, dimming by alpha ("..mfa..")", vis()==2 and mfa > 0 and mfa < 1) end; run(0.4); check("combo 0 -> none", vis()==0)
 -- crit (until combat ends)
 mode("crit"); inCombatFlag=true
 for i=1,12 do crit() end; run(0.1)
@@ -368,21 +384,42 @@ cpMax=0; barState.onEvent(nil, "UNIT_MAXPOWER", "player", "COMBO_POINTS"); check
 -- target switch: crossfade + immediate baubles
 cpMax=5; barState.onEvent(nil, "UNIT_MAXPOWER", "player", "COMBO_POINTS")
 SlashCmdList.BLOODYSCREENFOREVER("default"); ns.db.mode="combo"; ns.ClearNow(); run(0.1)
-local function splat() local n, steps = 0, {} for _,x in ipairs(texs) do local pth = rawget(x,"path") if x.shown and type(pth)=="string" and pth:find("Splatter") then n=n+1; steps[#steps+1]=tonumber(pth:match("_(%d+)$")) end end table.sort(steps) return n, steps end
+local function splat() local n, alphas = 0, {} for _,x in ipairs(texs) do local pth = rawget(x,"path") if x.shown and type(pth)=="string" and pth:find("Splatter") then n=n+1; alphas[#alphas+1]=alphaOf(x) end end table.sort(alphas) return n, alphas end
 power=4; fire("UNIT_POWER_UPDATE","player","COMBO_POINTS"); barState.onEvent(nil, "UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
-local n, st = splat(); check("hit: 4 splatters appear instantly at step 1", n==4 and st[4]==1)
+local n, st = splat(); check("hit: 4 splatters appear instantly at full alpha", n==4 and st[4]==1)
 run(1)
 power=2; fire("PLAYER_TARGET_CHANGED"); barState.onEvent(nil, "PLAYER_TARGET_CHANGED")
 local on = baub(); check("target switch: baubles update immediately to 2 ("..on..")", on==2)
-n, st = splat(); check("target switch: 4 old (ghosts) + 2 new = 6 visible, new start nearly white ("..n..", max step "..tostring(st[#st])..")", n==6 and st[#st]==10)
-run(0.3); n, st = splat(); check("crossfade midway: ghosts lighter, new darker (steps "..table.concat(st,",")..")", n==6 and st[1] < 10 and st[#st] > 1)
-run(0.4); n, st = splat(); check("crossfade done: only 2 new, full strength ("..n..", "..table.concat(st,",")..")", n==2 and st[1]==1 and st[2]==1)
+n, st = splat(); check("target switch: 4 old (ghosts) + 2 new = 6 visible, new start at alpha 0 ("..n..", min alpha "..tostring(st[1])..")", n==6 and st[1]==0)
+run(0.3); n, st = splat(); check("crossfade midway: ghosts dimmer, new brighter (alphas "..table.concat(st,",")..")", n==6 and st[1] < 0.75 and st[#st] > 0.25 and st[1] < st[#st])
+run(0.4); n, st = splat(); check("crossfade done: only 2 new, full alpha ("..n..", "..table.concat(st,",")..")", n==2 and st[1]==1 and st[2]==1)
 -- lagging count: target switch reads old value, real value arrives next frame
 power=2; fire("PLAYER_TARGET_CHANGED"); power=5; run(0.02)
-n, st = splat(); check("count arriving a frame late still fades in (new max step "..tostring(st[#st])..")", st[#st] >= 9)
+n, st = splat(); check("count arriving a frame late still fades in (new min alpha "..tostring(st[6])..")", st[6] < 1)
 run(1); n = splat(); check("then settles at 5", n==5)
 run(1); fire("UNIT_POWER_UPDATE","player","COMBO_POINTS"); power=0; run(1); n = splat(); check("spending all -> 0", n==0)
-power=1; run(1); fire("UNIT_POWER_UPDATE","player","COMBO_POINTS"); n, st = splat(); check("next hit long after switch: instant again (step "..tostring(st[1])..")", n==1 and st[1]==1)
+power=1; run(1); fire("UNIT_POWER_UPDATE","player","COMBO_POINTS"); n, st = splat(); check("next hit long after switch: instant again (alpha "..tostring(st[1])..")", n==1 and st[1]==1)
+do -- why the alpha fade looks like the pre-faded files: the art is red on white,
+-- drawn MOD (result = behind x texture). gen_splatters.py paints a pixel of
+-- base colour c0 toward white by its density d: tex = 255 + (c0 - 255) * d.
+-- Alpha a on the full-strength texture composites: behind*(1-a) + behind*c0*a.
+-- With a = d the two agree per pixel, so fading alpha 1->0 reproduces the file
+-- steps - and step 10's 90%-blood end pop is gone (alpha reaches 0).
+  local worst = 0
+  for _, behind in ipairs({ 26, 128, 230 }) do -- dark, mid, bright scene (0..255)
+    for _, c0 in ipairs({ 196, 150, 98, 4, 6 }) do -- spray and maroon channels (gen_splatters.py)
+      for k = 1, 10 do
+        local d = (11 - k) / 10 -- step k's density: step 1 = 1.0, step 10 = 0.1 (fade = (step-1)/10)
+        local tex = 255 + (c0 - 255) * d -- the generator's pixel at step k
+        local viaFile = behind * tex / 255 -- MOD blend of that file
+        local viaAlpha = behind * (1 - d) + behind * c0 / 255 * d -- the same density as alpha on step 1
+        local e = math.abs(viaFile - viaAlpha)
+        if e > worst then worst = e end
+      end
+    end
+  end
+  check("alpha fade = pre-faded files under MOD (max 0..255 error "..worst..")", worst < 1e-9) -- exact algebra; the residue is float rounding, far under the 1/255 render step
+end
 -- in-game realities
 inCombatFlag=false -- InCombatLockdown() is still false while PLAYER_REGEN_DISABLED is handled
 barState.onEvent(nil, "PLAYER_REGEN_DISABLED"); check("opacity switches on REGEN_DISABLED even though InCombatLockdown() is false then", barState.alpha==ns.db.barAlphaCombat)
@@ -391,7 +428,7 @@ inCombatFlag=true; power=4; fire("UNIT_POWER_UPDATE","player","COMBO_POINTS"); b
 -- silent mid-combat switch: target changed event, but the count arrives 0.25 s later with NO event
 fire("PLAYER_TARGET_CHANGED"); barState.onEvent(nil, "PLAYER_TARGET_CHANGED"); run(0.24); power=2; run(0.1)
 local on = baub(); check("baubles follow a late, eventless count change ("..on..")", on==2)
-local n, st = splat(); check("splatters: new target's points fade in from the late count (steps "..table.concat(st,",")..")", n>=2 and st[#st] > 1)
+local n, st = splat(); check("splatters: new target's points fade in from the late count (alphas "..table.concat(st,",")..")", n>=2 and st[#st] < 1)
 run(1); n = splat(); check("settles at 2 splatters", n==2)
 power=3; fire("UNIT_POWER_UPDATE","player","COMBO_POINTS"); run(0.1); on = baub(); n, st = splat()
 check("a hit 1.3 s after a switch (with its power event) shows instantly (baubles "..on..", splatters "..n..")", on==3 and n==3 and st[3]==1)
@@ -405,10 +442,10 @@ fire("PLAYER_TARGET_CHANGED"); barState.onEvent(nil, "PLAYER_TARGET_CHANGED"); o
 on = baub(); check("replay: switch to wolf B -> baubles 0 at once, though UnitPower still says 2 ("..on..")", on==0)
 run(0.8); onTarget=1; run(0.1)
 on = baub(); local st; n, st = splat(); check("replay: wolf B's 1 point arrives 0.9 s later -> baubles 1 ("..on..")", on==1)
-check("replay: ...and its splatter fades in, not pops (step "..tostring(st[#st])..")", st[#st] and st[#st] > 1)
+check("replay: ...and its splatter fades in, not pops (alpha "..tostring(st[#st])..")", st[#st] and st[#st] < 1)
 run(1); n = splat(); check("replay: settles at 1 splatter", n==1)
 fire("PLAYER_TARGET_CHANGED"); onTarget=0; run(0.3); onTarget=1; power=1; fire("UNIT_POWER_UPDATE","player","COMBO_POINTS")
-n, st = splat(); check("replay: hit 0.3 s after a switch pops instantly (steps "..table.concat(st,",").." incl. the old one fading out)", st[1]==1 and st[2] ~= 1)
+n, st = splat(); check("replay: hit 0.3 s after a switch pops instantly (alphas "..table.concat(st,",").." incl. the old one fading out)", st[2]==1 and st[1] < 1)
 -- the target dies (splatters-fade-on-target-death): a dead target holds no points,
 -- even when the count comes back after the kill (from GetComboPoints or stale UnitPower)
 local dead = false
@@ -432,7 +469,7 @@ before, bk, back = kill(3, nil)
 check("death: no comeback either when GetComboPoints gives nil and UnitPower is a stale 3 ("..vis()..")", not back and vis() == 0 and baub() == 0)
 -- next living target: its 2 points arrive ~0.9 s after the switch and fade in
 dead = false; onTarget = 0; fire("PLAYER_TARGET_CHANGED"); barState.onEvent(nil, "PLAYER_TARGET_CHANGED"); run(0.8); onTarget = 2; run(0.1)
-n, st = splat(); check("death: next living target's 2 points fade in (n "..n..", step "..tostring(st[#st])..")", n == 2 and st[#st] > 1)
+n, st = splat(); check("death: next living target's 2 points fade in (n "..n..", alpha "..tostring(st[#st])..")", n == 2 and st[#st] < 1)
 run(1); check("death: ...settles at 2 splatters, beads 2 ("..vis()..", "..baub()..")", vis() == 2 and baub() == 2)
 -- dead state unreadable: the count decides, as before
 for _, how in ipairs({ "secret", "throw", "missing" }) do
@@ -613,8 +650,8 @@ ns.db.mode = "auto"; ns.ClearNow(); run(0.04)
 -- 5.5 target switch with a late, eventless count
 run(ns.COMBO_SETTLE + 0.5); onT = 0; switch(); run(0.9); onT = 2; run(0.1)
 local on = baub(); local n, st = splat(); a, b = attached()
-check("idle: target switch + late eventless count -> 2 beads, 2 splatters fading in, both scripts attached ("..on..", "..n..", step "..tostring(st[#st])..")",
-  on == 2 and n == 2 and st[#st] > 1 and a and b)
+check("idle: target switch + late eventless count -> 2 beads, 2 splatters fading in, both scripts attached ("..on..", "..n..", alpha "..tostring(st[#st])..")",
+  on == 2 and n == 2 and st[#st] < 1 and a and b)
 run(1); spend(); run(ns.COMBO_SETTLE + 1); a, b = attached()
 check("idle: points spent, settle window passed -> no splatters, both detached", vis() == 0 and not a and not b)
 -- 5.11 settle window edge
@@ -702,7 +739,7 @@ zone("none", "PLAYER_ENTERING_WORLD"); check("leaving the raid: the next crit sp
 ns.db.offInRaids = false; zone("raid"); crits(3)
 run(ns.db.timer - 0.1); crit(); run(0.2) -- the first three are fading now, the fourth is fresh
 local fadingN = 0 for _, t in ipairs(texs) do local pth = rawget(t, "path")
-  if t.shown and type(pth) == "string" and pth:find("Splatter") and tonumber(pth:match("_(%d+)$")) > 1 then fadingN = fadingN + 1 end end
+  if t.shown and type(pth) == "string" and pth:find("Splatter") and alphaOf(t) < 1 then fadingN = fadingN + 1 end end
 local beforeN = vis()
 ns.db.offInRaids = true; ns.RecheckZone()
 check("ticking the raid box inside clears splatters at once, fresh and fading ("..beforeN.." up, "..fadingN.." fading -> "..vis()..")",
