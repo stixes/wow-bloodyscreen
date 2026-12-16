@@ -6,7 +6,11 @@ Each release reads its notes from the `## <version>` section matching
 
 ## 0.21.2
 
-* Everyone: splatter fade-outs no longer flicker while fading, most visibly with the crit triggers. The fade used to switch between several pre-darkened copies of the splatter image; it now dims one image evenly over the same 0.5 s. The blood looks the same, nothing loads while a splatter fades, and no new setting was added. Seen in game: smooth fade-outs.
+* Everyone: splatter fade-outs no longer flicker while fading.
+  * The flicker was seen with the crit triggers: the fade used to switch between several pre-darkened copies of the splatter image; it now dims one image evenly over the same 0.5 s. Nothing loads while a splatter fades, and no new setting was added.
+  * The splatters themselves look the same - only the flicker is gone. On a target switch the new splatters now fade in from nothing instead of appearing faintly.
+  * Seen in game: smooth fade-outs with the crit triggers.
+* Everyone: `/bs debug` no longer prints the internal probe lines.
 
 ## 0.21.1
 

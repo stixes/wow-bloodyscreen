@@ -110,9 +110,10 @@ a part back on (the settings panel needs a `/reload`).
   exactly: under MOD, alpha `d` on the full-strength art equals the file of
   density `d` per pixel (the harness has the identity check), and the fade
   loads no files mid-way. The file walk flickered in game (reported 12-2026:
-  every fade-out blinked during the fade; the alpha fade, which loads nothing
-  mid-fade, is smooth in game - confirmed). Whether the blink is unloaded
-  frames or re-draws is not measured; preloading the steps was not tried.
+  fade-outs blinked during the fade, seen with the crit triggers; the alpha
+  fade, which loads nothing mid-fade, is smooth in game - confirmed there).
+  Whether the blink is unloaded frames or re-draws is not measured;
+  preloading the steps was not tried.
   Alpha reaches 0 before hiding, so the fade no longer ends on step 10's
   remaining 10% blood either.
   A fade-in (target switch) starts at alpha 0 and rises; a fade-out started
