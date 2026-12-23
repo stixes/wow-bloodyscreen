@@ -4,7 +4,7 @@ Each release reads its notes from the `## <version>` section matching
 `## Version` in the TOC (tools/release.sh). Markdown. Features land under
 `## Unreleased`; at release time that heading becomes the version.
 
-## Unreleased
+## 0.22.0
 
 * Everyone: a new **Sound on splat** setting (Esc > Options > AddOns > Bloody Screen) plays a sound each time a splatter appears on your screen. It is "Off" until you pick a cue: a light "plink", a heavier "splat" thud, a loud "warning" horn you cannot miss, or one of nine bundled CC0 clips (fart, ding, slap, punch, pistol shot, blood splatter, uh-oh, laser, donk!), trimmed to start immediately and volume-normalized.
   * The sound plays in every trigger (combo points and crits), once per new splatter. Fade-outs, target-switch fade-ins, the preview button and places where splatters are disabled (raids, battlegrounds) stay silent. It plays at the game's master sound volume; there is no separate volume setting.
