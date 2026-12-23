@@ -80,6 +80,8 @@ Stop, report what you know, and ask when:
 - the harness and the game disagree;
 - two fixes have failed on the same problem: report what each showed instead of
   trying a third guess;
+- a review finding would touch an unrelated system or add significant state:
+  ask (or narrow the doc/spec wording) instead of expanding the change;
 - a task needs a remote git action, a new setting or a release.
 
 ## Release

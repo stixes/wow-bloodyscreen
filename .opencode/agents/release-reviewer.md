@@ -72,6 +72,9 @@ BloodyScreenForever`, `luacheck BloodyScreenForever/`, `tools/release.sh --dry-r
 
 ## What to check
 
+This is a release gate (stale docs, changelog quality, packaging, hygiene, real
+regressions in ordinary play) - not an edge-case fuzzer or design review.
+
 - **Stale text:** versions, dates, "approved"/"tested" claims, feature lists,
   class lists, setting names or defaults in the README, TOC notes or settings
   table that no longer match the code or this release.
@@ -89,6 +92,11 @@ BloodyScreenForever`, `luacheck BloodyScreenForever/`, `tools/release.sh --dry-r
   Quote each offending sentence and propose replacement text.
 - **Code against docs and specs:** setting names, defaults, slash commands and
   behaviour described in the README, CONTRIBUTING.md and `openspec/specs/` match the Lua.
+  When a doc or spec sentence is slightly broader than the code on an edge case,
+  suggest narrowing the wording rather than adding new state or rewriting
+  unrelated systems. Rare or contrived sequences (e.g. mid-preview combat or
+  artificial event races) are **nits**, never blockers, unless a player hits
+  them in ordinary play.
 - **Release mechanics:** TOC `## Version` matches the version; the CHANGELOG
   section exists; `tools/release.sh --dry-run` passes; the harness is all PASS
   and luacheck is clean; no open change under `openspec/changes/` except `archive/`.
@@ -97,7 +105,7 @@ BloodyScreenForever`, `luacheck BloodyScreenForever/`, `tools/release.sh --dry-r
   `README.local.md`); no art from the original Bloody Screen (all textures come
   from `tools/gen_*.py`).
 - **Packaging:** the zip (`tools/package.sh` / `git archive`) contains only the
-  addon, and every texture the Lua references exists.
+  addon, and every texture and sound file the Lua references exists.
 
 ## Report
 
