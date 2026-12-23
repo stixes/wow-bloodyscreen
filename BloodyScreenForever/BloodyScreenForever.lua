@@ -55,6 +55,30 @@ ns.MODES = {
 local MODE_OK = {}
 for _, m in ipairs(ns.MODES) do MODE_OK[m[1]] = true end
 
+-- Sound presets for the "Sound on splat" setting (new): { key, label, sound
+-- kit ID }. Auditioned in game on Forever build 16001 (12-16/12-21): 1221,
+-- 1204 and 8959 play; the Classic SOUNDKIT-dump ids 856 and 97598 are accepted
+-- but silent (Forever keeps only some of the older sound data), so they are out.
+ns.SOUND_PRESETS = {
+    { "off",     "Off" },
+    { "plink",   "Plink - short light cue", 1221 },  -- PICK_UP_GEMS
+    { "splat",   "Splat - heavier thud", 1204 },     -- PUT_DOWN_GEMS
+    { "warning", "Warning - raid-warning horn", 8959 }, -- RAID_WARNING
+    -- Bundled CC0 audio files (see Sounds/CREDITS.md): the third element is a
+    -- file name in Sounds/, played with PlaySoundFile instead of PlaySound.
+    { "fart",   "Fart", "fart.ogg" },
+    { "ding",   "Ding", "ding.ogg" },
+    { "slap",   "Slap hard", "slap.ogg" },
+    { "punch",  "Punch", "punch.ogg" },
+    { "pistol", "Pistol shot", "pistol.ogg" },
+    { "blood",  "Blood splatter", "splat.ogg" },
+    { "uh_oh",  "Uh-oh", "uh_oh.ogg" },
+    { "laser",  "Piuw (laser)", "laser.ogg" },
+    { "donk",   "Donk!", "donk.ogg" },
+}
+local SOUND_OK = {}
+for _, p in ipairs(ns.SOUND_PRESETS) do SOUND_OK[p[1]] = true end
+
 -- Original defaults, except: mode (original: crits; settings are per account,
 -- so "auto" picks per character), timer (original: 10 s),
 -- drawing area in % of the screen (original: 500x500 px), and avoidCentre (new).
@@ -66,6 +90,7 @@ ns.DEFAULTS = {
     areaW       = 80,    -- drawing area, centred, % of screen width
     areaH       = 80,    -- % of screen height
     avoidCentre = true,  -- keep splatters off the centre ~20% around your character
+    sound       = "off", -- sound on splat: a preset key from ns.SOUND_PRESETS (new)
     bar         = true,  -- energy bar under your character (EnergyBar.lua)
     barY        = -140,  -- its offset from screen centre, px
     barAlphaCombat = 0.80, -- energy bar opacity in combat
@@ -399,6 +424,47 @@ local function SwitchFade(now)
     return now - lastTargetSwitch < CROSSFADE_WINDOW and now - lastPowerEvent > 0.2
 end
 
+-- Sound on splat (new): one short cue each time a splatter appears. Called
+-- from the trigger sites that show a new splatter, never from the preview,
+-- fades or disabled zones. Reads no game values (settings only), so no
+-- secret guards are needed here; the PlaySound call is pcall-wrapped (a bad
+-- sound id must not take the crit counting down) and every result goes to
+-- /bs debug, which is how the preset ids were auditioned in game.
+local soundResult = "not tried"
+local soundResultPreset
+local SOUND_PATH = "Interface\\AddOns\\BloodyScreenForever\\Sounds\\"
+local function PlaySplatSound()
+    local preset
+    for _, p in ipairs(ns.SOUND_PRESETS) do
+        if p[1] == db.sound then preset = p end
+    end
+    if not preset or preset[3] == nil then return end -- "off", or an unvalidated key
+    soundResultPreset = db.sound
+    -- "Master" channel: measured in game 12-21 - out of combat every channel
+    -- plays, but in combat only "Master" is audible on Forever (default and
+    -- "SFX" are suppressed), while the splat sound only happens in combat.
+    local value = preset[3]
+    if type(value) == "number" then
+        if not PlaySound then soundResult = "PlaySound missing on this client" return end
+        local ok, result = pcall(PlaySound, value, "Master")
+        local outcome
+        if not ok then outcome = tostring(result)
+        elseif result == nil then outcome = "ok"
+        else outcome = ("willPlay=%s"):format(tostring(result)) end
+        soundResult = ("%s (id %s): %s"):format(tostring(db.sound), tostring(value), outcome)
+    else
+        if not PlaySoundFile then soundResult = "PlaySoundFile missing on this client" return end
+        local path = SOUND_PATH .. value
+        local ok, result = pcall(PlaySoundFile, path, "Master")
+        local outcome
+        if not ok then outcome = tostring(result)
+        elseif result == nil then outcome = "ok"
+        else outcome = ("willPlay=%s"):format(tostring(result)) end
+        soundResult = ("%s (file %s): %s"):format(tostring(db.sound), value, outcome)
+    end
+end
+ns.PlaySplatSound = PlaySplatSound -- the settings panel's Listen button
+
 ---------------------------------------------------------------------------
 -- Per-frame rules (BS_Textures_OnUpdate)
 ---------------------------------------------------------------------------
@@ -450,7 +516,7 @@ AreaUpdate = function(_, elapsed)
         for i = cp, db.max - 1 do StartFade(i) end
         local fadeIn = SwitchFade(now)
         for i = 0, math.min(cp, db.max) - 1 do
-            if not Visible(i) then ShowSlot(i, fadeIn) end
+            if not Visible(i) then ShowSlot(i, fadeIn); if not fadeIn then PlaySplatSound() end end
         end
     elseif mode == "crit" then
         if not UnitAffectingCombat("player") then FadeAll() end
@@ -508,7 +574,7 @@ local function OnCombo(fromHit)
     if not cp then return end
     local fadeIn = not fromHit and SwitchFade(GetTime())
     for i = 0, math.min(cp, db.max) - 1 do
-        if not Visible(i) then ShowSlot(i, fadeIn) end
+        if not Visible(i) then ShowSlot(i, fadeIn); if not fadeIn then PlaySplatSound() end end
     end
 end
 
@@ -528,11 +594,13 @@ local function OnCrit()
     if mode == "crit" then
         critCount = critCount + 1
         for i = 0, math.min(critCount, db.max) - 1 do
-            if not Visible(i) then ShowSlot(i) end
+            if not Visible(i) then ShowSlot(i); PlaySplatSound() end
         end
     else -- crittimed / critshared: next slot in rotation
         lastShown = (lastShown + 1) % db.max
+        local fresh = not Visible(lastShown)
         ShowSlot(lastShown)
+        if fresh then PlaySplatSound() end -- a slot already up is not a new splatter
         if mode == "crittimed" then
             slots[lastShown].timer = GetTime()
         else
@@ -599,6 +667,7 @@ function handlers.ADDON_LOADED(name)
         if db[k] == nil and not (k == "sizePct" and db.size ~= nil) then db[k] = v end
     end
     if not MODE_OK[db.mode] then db.mode = ns.DEFAULTS.mode end
+    if not SOUND_OK[db.sound] then db.sound = ns.DEFAULTS.sound end -- additive key; no version bump
     db.max = math.max(1, math.min(MAX_SLOTS, math.floor(db.max)))
     ns.db = db
     ResolveMode()
@@ -962,6 +1031,8 @@ SlashCmdList.BLOODYSCREENFOREVER = function(msg)
         local function ZV(v) if not zok then return "n/a" end if IsSecret(v) then return "secret" end return tostring(v) end
         Log(("zone: IsInInstance=%s/%s offInRaids=%s offInBattlegrounds=%s"):format(
             ZV(zin), ZV(ztype), tostring(db.offInRaids), tostring(db.offInBattlegrounds)))
+        Log("sound: preset=" .. tostring(db.sound) .. " " ..
+            (soundResultPreset == db.sound and soundResult or "not tried"))
         Log(ns.ScreenLine())
         if ns.BarDebug then for _, line in ipairs(ns.BarDebug()) do Log(line) end end
         for _, line in ipairs(SelfCheck(false)) do Log("check " .. line) end

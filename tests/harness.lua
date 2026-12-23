@@ -217,6 +217,16 @@ PowerBarColor = { ENERGY = {r=1,g=0.9,b=0.3} }
 UnitAffectingCombat = function() return inCombatFlag end
 InCombatLockdown = function() return inCombatFlag end
 GetTime = function() return now end
+local sounds = { channels = {} } -- PlaySound calls, in order (the sound-on-splat checks read them)
+PlaySound = function(id, channel)
+  sounds[#sounds+1] = id
+  sounds.channels[#sounds] = channel
+end
+local soundFiles = { channels = {} } -- PlaySoundFile calls, in order (bundled CC0 preset checks)
+PlaySoundFile = function(path, channel)
+  soundFiles[#soundFiles+1] = path
+  soundFiles.channels[#soundFiles] = channel
+end
 local nextFrame = {}
 C_Timer = { After = function(_, fn) nextFrame[#nextFrame+1] = fn end }
 issecretvalue = function(v) return (secret and v == "CRITICAL") or v == SECRET end
@@ -231,7 +241,8 @@ local nset = 0
 Settings = setmetatable({}, {__index=function() return function() nset=nset+1; return stub(), stub() end end})
 local dropdownTooltips = {} -- tooltips passed to Settings.CreateDropdown, checked below
 rawset(Settings, "CreateDropdown", function(_, _, _, tooltip) nset=nset+1; dropdownTooltips[#dropdownTooltips+1] = tooltip; return stub() end)
-CreateSettingsButtonInitializer = function() nset=nset+1; return stub() end
+rawset(Settings, "_buttons", {})
+CreateSettingsButtonInitializer = function(name, text, callback) nset=nset+1; local b = rawget(Settings, "_buttons"); b[#b+1] = {name=name, callback=callback}; return stub() end
 local checkboxes = {} -- label -> tooltip, from Settings.CreateCheckbox
 rawset(Settings, "RegisterAddOnSetting", function(_, _, key, _, _, name) nset=nset+1; local st = stub(); rawset(st, "label", name); rawset(st, "key", key); return st end)
 local sliders = {} -- key -> {lo, hi, step, fmt (the label formatter), tooltip}, from Settings.CreateSlider
@@ -1581,6 +1592,157 @@ check("window expires out of combat, no cooldown: the icon is gone ("..procsShow
 usableIds = { [7384] = true }; barState.onEvent(nil, "UNIT_AURA", "player"); run(0.1)
 check("Overpower usable out of combat: no icon ("..procsShown()..")", procsShown() == 0)
 usableIds = nil; knownIds = nil; run(0.1)
+-- sound on splat (own function: the main chunk is at LuaJIT's 200-local limit)
+local function soundTests()
+  local function allMaster(calls)
+    if #calls == 0 then return false end
+    for i = 1, #calls do
+      if calls.channels[i] ~= "Master" then return false end
+    end
+    return true
+  end
+  check("sound: off by default, and nothing played across all the checks above ("..#sounds..")",
+    ns.db.sound == "off" and #sounds == 0 and #soundFiles == 0)
+  ns.db.sound = "splat"; SlashCmdList.BLOODYSCREENFOREVER("default")
+  check("sound: /bs reset restores off", ns.db.sound == "off")
+  ns.db.sound = "banana"; fire("ADDON_LOADED", "BloodyScreenForever")
+  check("sound: a corrupt saved value falls back to off", ns.db.sound == "off")
+  ns.db.sound = "plink"; inCombatFlag = true; mode("crit")
+  local n0 = #sounds
+  crit(); run(0.02)
+  check("sound: one crit splatter plays one sound (id "..tostring(sounds[#sounds])..")",
+    #sounds == n0 + 1 and sounds[#sounds] == 1221)
+  ns.db.sound = "warning"; ns.ClearNow()
+  n0 = #sounds
+  crit(); run(0.02)
+  check("sound: the warning preset plays its horn (id "..tostring(sounds[#sounds])..")",
+    #sounds == n0 + 1 and sounds[#sounds] == 8959)
+  ns.db.sound = "splat"; ns.ClearNow()
+  n0 = #sounds
+  crit(); run(0.02)
+  check("sound: the built-in splat preset plays its id (id "..tostring(sounds[#sounds])..")",
+    #sounds == n0 + 1 and sounds[#sounds] == 1204)
+  ns.db.sound = "plink"
+  local n1 = #sounds
+  inCombatFlag = false; run(0.2)
+  check("sound: fading is silent", #sounds == n1)
+  ns.db.max = 1; ns.ApplyLayout(); mode("crittimed"); inCombatFlag = true
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: crittimed fresh splatter plays once", #sounds == n1 + 1 and vis() == 1)
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: crittimed replacing an already-visible slot plays nothing", #sounds == n1 and vis() == 1)
+  ns.db.max = 10; ns.ApplyLayout(); mode("combo"); inCombatFlag = true
+  n1 = #sounds
+  cp(1)
+  check("sound: a combo point splatter plays once", #sounds == n1 + 1)
+  cp(2)
+  check("sound: the second combo point splatter plays once more", #sounds == n1 + 2)
+  ns.ClearNow()
+  n1 = #sounds
+  cp(3)
+  check("sound: three simultaneous combo splatters play three sounds", #sounds == n1 + 3 and vis() == 3)
+  n1 = #sounds
+  SlashCmdList.BLOODYSCREENFOREVER("test")
+  check("sound: the preview is silent", #sounds == n1)
+  run(4.2)
+  mode("off"); n1 = #sounds
+  crit(); run(0.02)
+  check("sound: trigger off is silent", #sounds == n1)
+  zone("pvp"); mode("crit")
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: a battleground with splatters disabled is silent ("..vis().." visible)", #sounds == n1 and vis() == 0)
+  zone("none")
+  -- critshared rotation, raid switches and target-switch ghosts
+  ns.db.max = 1; ns.ApplyLayout(); mode("critshared"); ns.db.sound = "plink"; inCombatFlag = true
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: critshared fresh splatter plays once", #sounds == n1 + 1 and vis() == 1)
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: critshared replacing a visible slot is silent", #sounds == n1 and vis() == 1)
+  ns.db.max = 10; ns.ApplyLayout()
+  ns.db.offInRaids = true; zone("raid"); mode("crit")
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: a raid with splatters disabled is silent", #sounds == n1 and vis() == 0)
+  ns.db.offInRaids = false; ns.RecheckZone()
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: a raid with splatters enabled plays", #sounds == n1 + 1)
+  zone("none")
+  mode("combo"); ns.ClearNow(); cp(2)
+  run(0.3)
+  n1 = #sounds
+  power = 0; fire("PLAYER_TARGET_CHANGED"); run(0.02)
+  check("sound: target-switch ghosts fade silently", #sounds == n1)
+  local ghostsShown = vis()
+  power = 2; run(0.02)
+  local fadeCount, fadeAlphas = splat()
+  check("sound: target-switch fade-ins are silent", #sounds == n1 and fadeCount == ghostsShown + 2 and (fadeAlphas[1] or 1) < 0.5)
+  run(1)
+  -- bundled CC0 audio-file presets
+  mode("crit"); inCombatFlag = true
+  for _, p in ipairs(ns.SOUND_PRESETS) do
+    if type(p[3]) == "string" then
+      ns.db.sound = p[1]; ns.ClearNow()
+      local nf = #soundFiles
+      crit(); run(0.02)
+      check("sound: bundled preset "..p[1].." plays "..p[3],
+        #soundFiles == nf + 1 and soundFiles[#soundFiles] == "Interface\\AddOns\\BloodyScreenForever\\Sounds\\"..p[3])
+    end
+  end
+  ns.db.sound = "off"
+  -- Listen button auditions the selected preset without a splatter
+  ns.db.sound = "ding"
+  local listen
+  for _, b in ipairs(rawget(Settings, "_buttons")) do if b.name == "Sound" then listen = b.callback end end
+  local nf = #soundFiles
+  if listen then listen() end
+  check("sound: Listen button plays the selected bundled preset",
+    listen ~= nil and #soundFiles == nf + 1 and soundFiles[#soundFiles] == "Interface\\AddOns\\BloodyScreenForever\\Sounds\\ding.ogg")
+  ns.db.sound = "off"
+  nf = #soundFiles
+  if listen then listen() end
+  check("sound: Listen button is silent when Off", #soundFiles == nf)
+  check("sound: every playback call uses the Master channel", allMaster(sounds) and allMaster(soundFiles))
+  -- pcall failures must keep the client's error text, never nil
+  ns.db.sound = "plink"; mode("crit"); ns.ClearNow()
+  local realPlaySound = PlaySound
+  PlaySound = function() error("PlaySound: patched client") end
+  crit(); run(0.02)
+  PlaySound = realPlaySound
+  SlashCmdList.BLOODYSCREENFOREVER("debug")
+  local sndLine
+  for _, l in ipairs(ns.db.debug or {}) do if l:find("sound: preset=", 1, true) then sndLine = l end end
+  check("sound: PlaySound failure logs the client error ("..tostring(sndLine)..")",
+    sndLine ~= nil and sndLine:find("PlaySound: patched client", 1, true) ~= nil)
+  ns.db.sound = "ding"; ns.ClearNow()
+  local realPlaySoundFile = PlaySoundFile
+  PlaySoundFile = function() error("PlaySoundFile: patched client") end
+  crit(); run(0.02)
+  PlaySoundFile = realPlaySoundFile
+  SlashCmdList.BLOODYSCREENFOREVER("debug")
+  for _, l in ipairs(ns.db.debug or {}) do if l:find("sound: preset=", 1, true) then sndLine = l end end
+  check("sound: PlaySoundFile failure logs the client error ("..tostring(sndLine)..")",
+    sndLine ~= nil and sndLine:find("PlaySoundFile: patched client", 1, true) ~= nil)
+  -- a result from another preset is not shown as if it were the current one
+  ns.db.sound = "off"
+  SlashCmdList.BLOODYSCREENFOREVER("debug")
+  for _, l in ipairs(ns.db.debug or {}) do if l:find("sound: preset=", 1, true) then sndLine = l end end
+  check("sound: /bs debug does not show a stale preset result ("..tostring(sndLine)..")",
+    sndLine ~= nil and sndLine:find("preset=off not tried", 1, true) ~= nil)
+  ns.db.sound = "off"
+  -- an upgrade from before the sound setting keeps every saved value
+  BloodyScreenForeverDB = { mode="critshared", max=6, timer=9, bar=false, offInBattlegrounds=false, version=10 }
+  fire("ADDON_LOADED", "BloodyScreenForever")
+  check("sound: upgrade from pre-sound settings defaults off and preserves saved values",
+    ns.db.sound == "off" and ns.db.mode == "critshared" and ns.db.max == 6 and
+    ns.db.timer == 9 and ns.db.bar == false and ns.db.offInBattlegrounds == false)
+end
+soundTests()
 if failures > 0 then
     print(("%d check(s) failed"):format(failures))
     os.exit(1)

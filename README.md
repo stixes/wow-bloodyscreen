@@ -60,6 +60,7 @@ Type `/bs`, or open Esc > Options > AddOns > Bloody Screen.
 | Avoid the centre | on | keeps splatters away from your character |
 | Disable in raids | off | splatters only; the energy bar stays |
 | Disable in battlegrounds | on | battlegrounds and arenas; the energy bar stays |
+| Sound on splat | Off | built-in cues plus bundled CC0 clips; the Listen button plays the selected cue once |
 | Show energy bar | on | |
 | Position (energy bar) | 140 px below centre | |
 | Opacity in / out of combat | 80% / 25% | energy bar and combo beads |
@@ -83,8 +84,8 @@ problem? [Open an issue](https://github.com/stixes/wow-bloodyscreen/issues).
 - WoW Forever closes the combat log to addons, so the game can't say who
   landed a crit. Every crit your target takes while you're in combat counts.
 - New: the energy bar, the *Automatic* trigger, *Avoid the centre*, the
-  raid and battleground switches, a splatter size that follows the screen
-  height, and a little size variation per splatter.
+  raid and battleground switches, optional splatter sounds, a splatter size
+  that follows the screen height, and a little size variation per splatter.
 - Not ported: damage-based scaling, the "also on white crits" toggle and the
   range check.
 - All art is new.
@@ -96,4 +97,6 @@ and how it's built, tested and released.
 
 Original **Bloody Screen** by **Feador**, later maintained by **Resike**. This
 port follows their design and behaviour; none of their art is included. Port,
-energy bar and art by stixes. MIT licence, see [LICENSE](LICENSE).
+energy bar and art by stixes. MIT licence, see [LICENSE](LICENSE). The optional
+bundled sound clips are CC0; sources and uploaders are listed in
+[Sounds/CREDITS.md](BloodyScreenForever/Sounds/CREDITS.md).

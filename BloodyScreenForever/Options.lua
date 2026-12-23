@@ -59,6 +59,16 @@ function ns.BuildOptions()
         "No blood splatters inside raid instances. The energy bar stays.")
     ZoneCheck("offInBattlegrounds", "Disable in battlegrounds",
         "No blood splatters inside battlegrounds and arenas. The energy bar stays.")
+    local sound = Setting("sound", "Sound on splat")
+    Settings.CreateDropdown(category, sound, function()
+        local c = Settings.CreateControlTextContainer()
+        for _, p in ipairs(ns.SOUND_PRESETS) do c:Add(p[1], p[2]) end
+        return c:GetData()
+    end, "A short sound each time a splatter appears. Plays at the game's master sound volume.")
+    if layout and CreateSettingsButtonInitializer then
+        layout:AddInitializer(CreateSettingsButtonInitializer("Sound", "Listen",
+            function() ns.PlaySplatSound() end, "Play the selected sound once.", true))
+    end
     if layout and CreateSettingsButtonInitializer then
         layout:AddInitializer(CreateSettingsButtonInitializer("Preview", "Test",
             function() ns.Test() end, "Show all splatters for a few seconds (same as /bs test).", true))

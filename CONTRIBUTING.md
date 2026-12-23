@@ -22,6 +22,7 @@ BloodyScreenForever/          <- symlinked into _forever_/Interface/AddOns/
   BloodyScreenForever.lua      core: slots, triggers, slash commands
   EnergyBar.lua                energy bar under your character
   Options.lua                  Blizzard Settings panel
+  Sounds/                      bundled CC0 audio clips and credits
   Textures/Splatters/Splatter{1-5}_{1-10}.tga  blood splatters (own art)
   Textures/Drops/drop_{full,empty}.tga         combo point beads (own art)
   LICENSE.txt
@@ -60,7 +61,7 @@ game (see "Where things are" below).
 
 ## Settings in detail (`/bs`, or Esc > Options > AddOns > Bloody Screen)
 
-Two sections, **Blood splatters** and **Energy bar**. The splatter settings are the original's, plus *Automatic*, *Avoid the centre*, and *Disable in raids* / *Disable in battlegrounds*:
+Two sections, **Blood splatters** and **Energy bar**. The splatter settings are the original's, plus *Automatic*, *Avoid the centre*, *Sound on splat*, and *Disable in raids* / *Disable in battlegrounds*:
 
 | setting | default | notes |
 |---|---|---|
@@ -76,6 +77,7 @@ Two sections, **Blood splatters** and **Energy bar**. The splatter settings are 
 | Avoid the centre | on | new: keeps splatters off the centre zone (20% of screen width × height) around your character |
 | Disable in raids | off | new: no splatters inside raid instances (any trigger, combo points too). A raid group out in the world doesn't count. The energy bar and combo beads stay. Not tried inside a raid yet. |
 | Disable in battlegrounds | on | new: no splatters inside battlegrounds and arenas. The energy bar and combo beads stay. |
+| Sound on splat | off | new: a sound each time a splatter appears. Built-in client cues plus bundled CC0 clips (sources in `BloodyScreenForever/Sounds/CREDITS.md`); the Listen button plays the selected cue once. Plays at the game's master volume. |
 
 Commands: `/bs test` (preview all splatters, and a warrior's whole proc row
 for 5 s), `/bs reset` or `/bs default`,

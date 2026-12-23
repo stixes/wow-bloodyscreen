@@ -61,5 +61,6 @@ else
         "issecretvalue", "canaccessvalue",
         -- client info and helpers
         "GetTime", "GetBuildInfo", "WOW_PROJECT_ID", "C_AddOns", "GetAddOnMetadata", "strtrim", "strsplit", "date",
+        "PlaySound", "PlaySoundFile",
     }
 end
