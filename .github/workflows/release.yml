@@ -33,5 +33,5 @@ jobs:
           ZIP: ${{ steps.cf.outputs.zip }}
         run: |
           pre=(); [[ "$TYPE" != release ]] && pre=(--prerelease)
-          gh release create "$TAG" "$ZIP" --verify-tag "${pre[@]}" \
+          gh release create "$TAG" "$ZIP" "dist/release.json" --verify-tag "${pre[@]}" \
             --title "Bloody Screen Forever $VERSION" --notes-file dist/RELEASE_NOTES.md

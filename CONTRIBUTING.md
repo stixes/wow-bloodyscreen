@@ -28,7 +28,7 @@ BloodyScreenForever/          <- symlinked into _forever_/Interface/AddOns/
   LICENSE.txt
 tools/gen_splatters.py                regenerate the splatter textures
 tools/gen_drops.py                    regenerate the bead textures
-tools/package.sh                      build the release zip (dist/)
+tools/package.sh                      build the release zip and WowUp metadata (dist/)
 tools/release.sh                      upload to CurseForge (run by the release workflow)
 tools/forever-patch.sh                bump the TOC for a new Forever version
 tools/wow-api/                        fetch the WoW Forever API list for luacheck (update.sh, pin)
@@ -49,6 +49,7 @@ CLAUDE.md                             imports AGENTS.md into Claude Code session
 .luacheckrc                           luacheck config (WoW globals)
 tests/harness.lua                     stubbed-API test harness
 tests/api-typos.lua                   deliberate API typos luacheck must catch
+tests/release-metadata.sh            CI: build and check the WowUp release metadata
 .github/workflows/                    CI, release on tag, Forever patch watch
 openspec/                             OpenSpec config, specs and change proposals
 ```
@@ -549,10 +550,12 @@ it passes. The same hook also blocks the tag until
 (checks that the tag matches the TOC version and that the changelog section
 exists, builds the zip from committed files with `git archive`, finds the
 CurseForge game version for the TOC's Interface, 16001 → 1.60.1, and uploads)
-and creates a GitHub release with the same zip. The CurseForge token is the
-repo secret `CF_API_KEY`; locally it's `API_TOKEN` in the `curseforge`
-envchain namespace. Never print it. New files then wait for CurseForge
-moderation (minutes to about three workdays).
+and creates a GitHub release with the same zip plus a separate
+`dist/release.json` metadata asset for WowUp/GitHub compatibility. CurseForge
+continues to receive only the zip. The CurseForge token is the repo secret
+`CF_API_KEY`; locally it's `API_TOKEN` in the `curseforge` envchain namespace.
+Never print it. New files then wait for CurseForge moderation (minutes to about
+three workdays).
 
 If a pushed tag's release fails before anything is published (no CurseForge
 file, no GitHub release), fix the cause and release the next patch version;

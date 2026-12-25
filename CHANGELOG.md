@@ -4,6 +4,10 @@ Each release reads its notes from the `## <version>` section matching
 `## Version` in the TOC (tools/release.sh). Markdown. Features land under
 `## Unreleased`; at release time that heading becomes the version.
 
+## Unreleased
+
+* WowUp users: GitHub releases now include the metadata needed to install Bloody Screen Forever directly on WoW Forever. CurseForge remains the primary download source.
+
 ## 0.22.0
 
 * Everyone: a new **Sound on splat** setting (Esc > Options > AddOns > Bloody Screen) plays a sound each time a splatter appears on your screen. It is "Off" until you pick a cue: a light "plink", a heavier "splat" thud, a loud "warning" horn you cannot miss, or one of nine bundled CC0 clips (fart, ding, slap, punch, pistol shot, blood splatter, uh-oh, laser, donk!), trimmed to start immediately and volume-normalized.

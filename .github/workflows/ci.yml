@@ -42,6 +42,8 @@ jobs:
           fi
       - name: Harness
         run: luajit tests/harness.lua BloodyScreenForever
+      - name: Release metadata
+        run: tests/release-metadata.sh
   openspec:
     runs-on: ubuntu-latest
     env:
