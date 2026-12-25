@@ -4,7 +4,7 @@ Each release reads its notes from the `## <version>` section matching
 `## Version` in the TOC (tools/release.sh). Markdown. Features land under
 `## Unreleased`; at release time that heading becomes the version.
 
-## Unreleased
+## 0.23.0
 
 * WowUp users: GitHub releases now include the metadata needed to install Bloody Screen Forever directly on WoW Forever. CurseForge remains the primary download source.
 * Everyone: **Move / Position** layout mode (`/bs move` or the button in the settings panel) shows a faint drawing-area outline and, when **Avoid the centre** is on, a centre-exclusion outline, and lets you drag the energy bar vertically.
