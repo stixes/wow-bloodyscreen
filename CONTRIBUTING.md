@@ -62,7 +62,7 @@ game (see "Where things are" below).
 
 ## Settings in detail (`/bs`, or Esc > Options > AddOns > Bloody Screen)
 
-Two sections, **Blood splatters** and **Energy bar**. The splatter settings are the original's, plus *Automatic*, *Avoid the centre*, *Sound on splat*, and *Disable in raids* / *Disable in battlegrounds*:
+Three sections, **Settings scope**, **Blood splatters** and **Energy bar**. The splatter settings are the original's, plus *Automatic*, *Avoid the centre*, *Sound on splat*, and *Disable in raids* / *Disable in battlegrounds* / *Disable in groups*:
 
 | setting | default | notes |
 |---|---|---|
@@ -374,9 +374,11 @@ nine pre-faded steps ship unused for now.
   so edits are live in the game. Uninstall the CurseForge copy in the
   CurseForge app before restoring the symlink, or an app update writes into
   the repo through the link.
-- **Saved variables:**
+- **Saved variables:** account-wide data is in
   `<WoW>/_forever_/WTF/Account/<account>/SavedVariables/BloodyScreenForever.lua`.
-  Read it only when the user asks.
+  Per-character data is in the current realm/character's `SavedVariables/`
+  directory below that account. The TOC declares `BloodyScreenForeverDB` and
+  `BloodyScreenForeverDBChar`. Read them only when the user asks.
 - **CurseForge:** project **1822467** ("Bloody Screen Forever"), version type
   "WoW Forever" (slug `wow-forever`), game version 1.60.1 (id 17053). 0.17.0 was
   uploaded by hand as a beta on 2026-11-22 and approved the same day; later
@@ -477,11 +479,12 @@ Two rules for reading and writing them:
 
 
 - `/bs debug` prints the combo point read, crit counters, energy bar state
-  (including the Poised border read, `bar: poised=… target=…`) and whether the two
-  per-frame scripts are running or idle (`idle: splatters=… bar=…`), the zone
-  check (`zone:`) and the screen and splatter size (`screen:`), and saves them
-  under `debug`. It also re-runs the self-check
-  (lines starting `check `) and switches parts off or back on to match.
+  (including layout, mouse/dragging and Poised border state), the active settings
+  scope and character, sound preset, and whether the two per-frame scripts are
+  running or idle (`idle: splatters=… bar=…`), the zone check (`zone:`) and the
+  screen and splatter size (`screen:`), and saves them under `debug`. It also
+  re-runs the self-check (lines starting `check `) and switches parts off or back
+  on to match.
 - The **self-check** runs at every login and saves its result under the
   account-wide `selfcheck` table, independent of the character settings scope:
   `build` (game version and build number from `GetBuildInfo()`,
@@ -494,11 +497,12 @@ Two rules for reading and writing them:
   `crit flag` (set on the first hit on the target). `ok` is fine, `unknown`
   means nothing to judge (nil at login, e.g. no target), `off` means that part
   is switched off: the call threw, the value is a secret addons can't read, or
-  the API is missing with no fallback.
+  the API is missing with no fallback. Debug and trace records follow the active
+  settings scope; only the self-check record is account-wide.
 - `/bs trace` toggles a log of every combo point source and event, saved under
   `trace`, up to 1,000 lines.
 - The user runs `/reload` to write the file, then (with permission) read the
-  saved variables file above.
+  applicable saved-variables file above.
 
 ### Releasing
 

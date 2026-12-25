@@ -60,14 +60,17 @@ Type `/bs`, or open Esc > Options > AddOns > Bloody Screen.
 | Avoid the centre | on | keeps splatters away from your character |
 | Disable in raids | off | splatters only; the energy bar stays |
 | Disable in battlegrounds | on | battlegrounds and arenas; the energy bar stays |
+| Disable in groups | off | party, raid, or open-world group; splatters and automatic sounds stop, while the energy bar and combo beads stay |
 | Sound on splat | Off | built-in cues plus bundled CC0 clips; the Listen button plays the selected cue once |
+| Use character-specific settings | off | copies the account-wide settings on first enable; unchecking warns before returning to global settings |
 | Show energy bar | on | |
 | Position (energy bar) | 140 px below centre | |
 | Opacity in / out of combat | 80% / 25% | energy bar and combo beads |
 | Hide when idle out of combat | on | hides the bar while your power is at rest (energy or mana full, rage empty) with no combo points; a charged Poised opener with a hostile target selected, or a Victory Rush icon still showing after a fight, keeps it visible (dimmed); the other warrior proc icons hide with the bar |
 
-Commands: `/bs test` previews the splatters (and, for warriors, the proc icons), `/bs reset` restores the
-defaults, `/bs debug` prints diagnostics.
+Commands: `/bs test` previews the splatters (and, for warriors, the proc icons),
+`/bs move` toggles Move / Position, `/bs reset` restores defaults in the active
+settings scope, and `/bs debug` prints diagnostics.
 
 After a game update the addon checks that the game still gives it what it
 needs. If something broke, it switches off just that part and says so once in
@@ -84,7 +87,8 @@ problem? [Open an issue](https://github.com/stixes/wow-bloodyscreen/issues).
 - WoW Forever closes the combat log to addons, so the game can't say who
   landed a crit. Every crit your target takes while you're in combat counts.
 - New: the energy bar, the *Automatic* trigger, *Avoid the centre*, the
-  raid and battleground switches, optional splatter sounds, a splatter size
+  raid, battleground and group switches, optional splatter sounds, Move /
+  Position layout mode, character-specific settings, a splatter size
   that follows the screen height, and a little size variation per splatter.
 - Not ported: damage-based scaling, the "also on white crits" toggle and the
   range check.

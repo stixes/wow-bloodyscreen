@@ -55,7 +55,7 @@ else
         "CreateSettingsListSectionHeaderInitializer", "CreateSettingsButtonInitializer",
         -- units and power
         "UnitPower", "UnitPowerMax", "UnitPowerType", "UnitClass", "UnitName", "GetRealmName",
-        "UnitAffectingCombat", "InCombatLockdown", "GetComboPoints", "UnitIsDead", "Enum", "IsInInstance",
+        "UnitAffectingCombat", "InCombatLockdown", "GetComboPoints", "UnitIsDead", "Enum", "IsInInstance", "IsInGroup",
         "UnitExists", "UnitCanAttack",
         -- secret values (Midnight/Forever)
         "issecretvalue", "canaccessvalue",

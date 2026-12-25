@@ -6,13 +6,11 @@ Each release reads its notes from the `## <version>` section matching
 
 ## 0.23.0
 
-* WowUp users: GitHub releases now include the metadata needed to install Bloody Screen Forever directly on WoW Forever. CurseForge remains the primary download source.
+* WowUp users (2.24.0 or newer): GitHub releases now include metadata for direct WoW Forever installation; older WowUp versions do not support WoW Forever. CurseForge remains the primary download source.
 * Everyone: **Move / Position** layout mode (`/bs move` or the button in the settings panel) shows a faint drawing-area outline and, when **Avoid the centre** is on, a centre-exclusion outline, and lets you drag the energy bar vertically.
-  * Toggle the mode off to save the new position; `/reload` turns it off too. Seen in game: outlines, vertical dragging, and position persistence.
+  * Toggle the mode off to save the new position; `/reload` turns it off too.
 * Everyone: a new **Disable in groups** setting (off by default) stops blood splatters and their automatic sounds in a party, raid, or open-world group. The energy bar and combo beads keep updating; leaving the group restores splatters and sounds subject to your other settings.
-  * Seen in game: group detection, suppression, and restoration after leaving.
 * Everyone: a new **Use character-specific settings** checkbox (off by default) lets the current character keep its own trigger, sound, layout and energy-bar settings. First enable copies the account-wide settings; unchecking asks for confirmation before returning to those global settings. `/bs reset` resets only the active scope.
-  * Seen in game: two-character settings isolation and the warned return to global settings.
 
 ## 0.22.0
 
