@@ -89,9 +89,14 @@ CreateFrame = function(_, name, parent, template)
   function f:SetScript(n, fn)
     if self.name == "BloodyScreenForeverFrame" then scripts.frame = self; scripts[n] = fn
     elseif self.name == "BloodyScreenForeverEnergyBar" then
-      if n == "OnEvent" then barState.onEvent = fn else barState.onUpdate = fn end
+      barState.scripts = barState.scripts or {}
+      barState.scripts[n] = fn
+      if n == "OnEvent" then barState.onEvent = fn
+      elseif n == "OnUpdate" then barState.onUpdate = fn end
     elseif n == "OnUpdate" then barState.traceUpdate = fn
     elseif n == "OnEvent" then barState.traceEvent = fn end end
+  function f:EnableMouse(v) self.mouseEnabled = v end
+  function f:IsMouseEnabled() return self.mouseEnabled == true end
   function f:SetSize(w,h) self.w, self.h = w, h end
   function f:GetWidth() return self.w end; function f:GetHeight() return self.h end
   -- splatter textures: record parent frame and draw layer, as a real client tags
@@ -207,7 +212,10 @@ UnitCanAttack = function(_, u)
 end
 local rage = 0
 playerClass, ptype, ptoken = "ROGUE", 3, "ENERGY"
+playerName, playerRealm = "TestCharacter", "TestRealm"
 UnitClass = function() return "Class", playerClass end
+UnitName = function(unit) if unit == "player" then return playerName, playerRealm end return "Target" end
+GetRealmName = function() return playerRealm end
 UnitPower = function(_, pt) if pt == 1 then return rage end if pt == 3 or pt == nil then return secretPower and SECRET or energy end return power end
 local cpMax = 5
 UnitPowerMax = function(_, pt) if pt == 4 then return cpMax end return (secretPower == true) and SECRET or 100 end
@@ -217,6 +225,7 @@ PowerBarColor = { ENERGY = {r=1,g=0.9,b=0.3} }
 UnitAffectingCombat = function() return inCombatFlag end
 InCombatLockdown = function() return inCombatFlag end
 GetTime = function() return now end
+GetCursorPosition = function() return barState.cursorX or 0, barState.cursorY or 540 end
 local sounds = { channels = {} } -- PlaySound calls, in order (the sound-on-splat checks read them)
 PlaySound = function(id, channel)
   sounds[#sounds+1] = id
@@ -244,15 +253,54 @@ rawset(Settings, "CreateDropdown", function(_, _, _, tooltip) nset=nset+1; dropd
 rawset(Settings, "_buttons", {})
 CreateSettingsButtonInitializer = function(name, text, callback) nset=nset+1; local b = rawget(Settings, "_buttons"); b[#b+1] = {name=name, callback=callback}; return stub() end
 local checkboxes = {} -- label -> tooltip, from Settings.CreateCheckbox
-rawset(Settings, "RegisterAddOnSetting", function(_, _, key, _, _, name) nset=nset+1; local st = stub(); rawset(st, "label", name); rawset(st, "key", key); return st end)
+checkboxSettings = {} -- label -> the registered setting object
+settingDefaults = {} -- key -> default passed to RegisterAddOnSetting
+settingsByVariable = {}
+settingsNotified = {}
+rawset(Settings, "RegisterAddOnSetting", function(_, _, key, value, _, name, default)
+  nset=nset+1; local st = stub(); rawset(st, "label", name); rawset(st, "key", key)
+  settingDefaults[key] = default
+  settingsByVariable["BloodyScreenForever_"..key] = st
+  if type(value) == "table" then
+    function st:GetValue() return rawget(value, key) end
+    function st:SetValue(v) rawset(value, key, v) end
+    function st:RefreshValue() rawset(self, "displayValue", rawget(value, key)) end
+    function st:SetValueChangedCallback(fn) rawset(self, "onValueChanged", fn) end
+  end
+  return st
+end)
+rawset(Settings, "RegisterProxySetting", function(_, variable, _, name, _, getValue, setValue)
+  nset=nset+1; local st = stub(); rawset(st, "label", name); rawset(st, "variable", variable)
+  rawset(st, "key", variable:match("BloodyScreenForever_(.+)$"))
+  function st:GetValue() return getValue() end
+  function st:SetValue(v) setValue(v) end
+  function st:RefreshValue() rawset(self, "displayValue", getValue()) end
+  settingsByVariable[variable] = st
+  return st
+end)
+rawset(Settings, "NotifyUpdate", function(variable)
+  settingsNotified[variable] = (settingsNotified[variable] or 0) + 1
+  local st = settingsByVariable[variable]
+  if st and rawget(st, "RefreshValue") then st:RefreshValue() end
+end)
 local sliders = {} -- key -> {lo, hi, step, fmt (the label formatter), tooltip}, from Settings.CreateSlider
 rawset(Settings, "CreateSliderOptions", function(lo, hi, step) nset=nset+1
   local o = {lo=lo, hi=hi, step=step}; function o:SetLabelFormatter(_, fn) self.fmt = fn end; return o end)
 rawset(Settings, "CreateSlider", function(_, st, opts, tooltip) nset=nset+1
   sliders[rawget(st, "key") or "?"] = {lo=opts.lo, hi=opts.hi, step=opts.step, fmt=opts.fmt, tooltip=tooltip}; return stub() end)
-rawset(Settings, "CreateCheckbox", function(_, st, tooltip) nset=nset+1; checkboxes[rawget(st, "label") or "?"] = tooltip or ""; return stub() end)
+rawset(Settings, "CreateCheckbox", function(_, st, tooltip) nset=nset+1; local label = rawget(st, "label") or "?"; checkboxes[label] = tooltip or ""; checkboxSettings[label] = st; return stub() end)
 local instType = "none" -- what IsInInstance reports: "none", "raid", "pvp", "arena", ...
 IsInInstance = function() return instType ~= "none", instType end
+groupState = "none" -- global: this main chunk is at Lua's 200-local limit
+IsInGroup = function()
+  if groupState == "throw" then error("IsInGroup: unavailable") end
+  if groupState == "secret" then return SECRET end
+  return groupState ~= "none"
+end
+realIsInGroup = IsInGroup
+StaticPopupDialogs = {}
+popupShown = {}
+StaticPopup_Show = function(name) popupShown[name] = (popupShown[name] or 0) + 1 return name end
 local ns = {}
 local realPrint0 = print
 -- runs fn, returns the addon's prefixed chat lines it printed
@@ -288,6 +336,10 @@ end
 local firstLogin = capture(function() fire("ADDON_LOADED","BloodyScreenForever"); fire("PLAYER_ENTERING_WORLD") end)
 local keys={} for k,v in pairs(ns.db) do keys[#keys+1]=k.."="..tostring(v) end table.sort(keys)
 print("migrated:", table.concat(keys," "), "| settings calls", nset)
+check("character settings: fresh install defaults to global scope with the checkbox off",
+  ns.characterScope == false and ns.db == BloodyScreenForeverDB and
+  BloodyScreenForeverDBChar.useCharacterSettings == false and
+  settingDefaults.useCharacterSettings == false and checkboxSettings["Use character-specific settings"] ~= nil)
 check("self-check, first install, every check passes: no chat line ("..#firstLogin..")", #firstLogin == 0)
 check("size: a saved 300 on a 1080-high screen converts to 28% at login, old key gone ("..tostring(ns.db.sizePct)..")",
   ns.db.sizePct == 28 and ns.db.size == nil)
@@ -727,7 +779,8 @@ inCombatFlag = true; fire("PLAYER_REGEN_DISABLED"); run(0.1); ns.ClearNow()
 local function zone(t, ev) instType = t; fire(ev or "ZONE_CHANGED_NEW_AREA"); run(0.02) end
 local function crits(n) for _ = 1, n do crit() end; run(0.02); return vis() end
 local function settle() run(ns.db.timer + 1); ns.ClearNow(); run(0.02) end
-check("defaults: Disable in raids off, Disable in battlegrounds on", ns.db.offInRaids == false and ns.db.offInBattlegrounds == true)
+check("defaults: Disable in groups and raids off, Disable in battlegrounds on",
+    ns.db.offInGroups == false and ns.db.offInRaids == false and ns.db.offInBattlegrounds == true)
 zone("pvp"); check("defaults, battleground: crits add nothing", crits(2) == 0); settle()
 zone("raid"); check("defaults, raid: crits splatter", crits(2) == 2); settle()
 ns.db.offInRaids = true; ns.RecheckZone()
@@ -778,6 +831,14 @@ power = 3; fire("UNIT_POWER_UPDATE","player","COMBO_POINTS"); barState.onEvent(n
 local beadsOn = baub()
 check("rogue, raid box on, in a raid: 3 combo points -> no splatters, beads show 3 ("..beadsOn..")", vis() == 0 and beadsOn == 3)
 zone("none"); run(0.1); check("rogue leaves the raid: combo splatters back (3)", vis() == 3)
+-- group suppression leaves the energy bar and combo beads updating
+ns.db.offInGroups = true; groupState = "party"; fire("GROUP_JOINED"); run(0.1)
+energy = 70; barState.onEvent(nil, "UNIT_POWER_FREQUENT", "player", "ENERGY")
+power = 2; fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS"); barState.onEvent(nil, "UNIT_POWER_FREQUENT", "player", "COMBO_POINTS"); run(0.5)
+beadsOn = baub()
+check("group box on: energy bar and combo beads keep updating ("..tostring(barState.value).." energy, "..beadsOn.." beads)",
+    barState.value == 70 and beadsOn == 2 and vis() == 0)
+groupState = "none"; ns.db.offInGroups = false; fire("GROUP_LEFT"); ns.RecheckZone()
 power = 0; run(1); ns.ClearNow()
 playerClass, ptype, ptoken = "WARRIOR", 1, "RAGE"
 fire("UNIT_DISPLAYPOWER", "player"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", "player"); run(0.1)
@@ -785,15 +846,40 @@ fire("UNIT_DISPLAYPOWER", "player"); barState.onEvent(nil, "UNIT_DISPLAYPOWER", 
 local realIsInInstance = IsInInstance; IsInInstance = nil; ns.db.offInBattlegrounds = true
 local okNil = pcall(ns.RecheckZone); check("IsInInstance missing, both boxes on: no error, crits splatter", okNil and crits(1) == 1)
 IsInInstance = realIsInInstance; settle(); zone("none")
+-- disable in any group: party, raid and open-world groups, then leaving
+ns.db.offInGroups = true; ns.db.offInRaids = false; ns.db.offInBattlegrounds = false
+groupState = "party"; fire("GROUP_JOINED"); run(0.02)
+check("group box on, party: crits add nothing", crits(2) == 0); settle()
+groupState = "raid"; fire("GROUP_ROSTER_UPDATE"); run(0.02)
+check("group box on, raid group: crits add nothing", crits(2) == 0); settle()
+groupState = "open"; fire("GROUP_JOINED"); run(0.02)
+check("group box on, open-world group: crits add nothing", crits(2) == 0); settle()
+groupState = "none"; fire("GROUP_LEFT"); run(0.02)
+check("leaving a group restores crits", crits(1) == 1); settle()
+check("group join/leave/roster events registered",
+    barState.events:find("GROUP_ROSTER_UPDATE", 1, true) and barState.events:find("GROUP_JOINED", 1, true) and barState.events:find("GROUP_LEFT", 1, true))
+for _, how in ipairs({ "throw", "secret", "missing" }) do
+  groupState = how
+  if how == "missing" then IsInGroup = nil else IsInGroup = realIsInGroup end
+  ns.db.offInGroups = true; ns.db.offInRaids = false; ns.db.offInBattlegrounds = false
+  ns.RecheckZone()
+  check("unreadable group state ("..how.."): no suppression", crits(1) == 1)
+  settle()
+end
+IsInGroup = realIsInGroup; groupState = "none"
+ns.db.offInGroups = false; ns.db.offInRaids = true; ns.db.offInBattlegrounds = true; ns.RecheckZone()
 -- panel
 check("panel: Disable in raids checkbox, tooltip says the energy bar stays",
     checkboxes["Disable in raids"] and checkboxes["Disable in raids"]:find("energy bar stays"))
 check("panel: Disable in battlegrounds checkbox, tooltip mentions arenas and the energy bar",
     checkboxes["Disable in battlegrounds"] and checkboxes["Disable in battlegrounds"]:find("arenas") and checkboxes["Disable in battlegrounds"]:find("energy bar stays"))
--- /bs reset restores both defaults
-ns.db.offInRaids, ns.db.offInBattlegrounds = true, false
+check("panel: Disable in groups checkbox ("..tostring(checkboxes["Disable in groups"])..")",
+    checkboxes["Disable in groups"] and checkboxes["Disable in groups"]:find("open-world", 1, true) and checkboxes["Disable in groups"]:find("energy bar stays", 1, true))
+-- /bs reset restores all zone defaults
+ns.db.offInGroups, ns.db.offInRaids, ns.db.offInBattlegrounds = true, true, false
 print = function() end; SlashCmdList.BLOODYSCREENFOREVER("reset"); print = realPrint
-check("/bs reset: raids off, battlegrounds on", ns.db.offInRaids == false and ns.db.offInBattlegrounds == true)
+check("/bs reset: groups and raids off, battlegrounds on",
+    ns.db.offInGroups == false and ns.db.offInRaids == false and ns.db.offInBattlegrounds == true)
 
 check("never idle with a splatter on screen: "..idleViolations.." violations", idleViolations == 0)
 
@@ -801,7 +887,8 @@ check("never idle with a splatter on screen: "..idleViolations.." violations", i
 -- defaults on load: fresh, upgrade from version 10, a saved untick survives
 BloodyScreenForeverDB = {}
 fire("ADDON_LOADED","BloodyScreenForever")
-check("fresh install: raids off, battlegrounds on", ns.db.offInRaids == false and ns.db.offInBattlegrounds == true)
+check("fresh install: groups and raids off, battlegrounds on",
+    ns.db.offInGroups == false and ns.db.offInRaids == false and ns.db.offInBattlegrounds == true)
 BloodyScreenForeverDB = { mode="critshared", max=6, version=10 }
 fire("ADDON_LOADED","BloodyScreenForever")
 check("upgrade from version 10: gains raids off, battlegrounds on, keeps the rest, now 11",
@@ -813,7 +900,7 @@ check("a saved untick of Disable in battlegrounds survives a reload", ns.db.offI
 -- patch self-check (api-self-check, splatter-triggers fallback) -------------
 local function login() return capture(function()
   fire("ADDON_LOADED","BloodyScreenForever"); fire("PLAYER_ENTERING_WORLD"); barState.onEvent(nil, "PLAYER_ENTERING_WORLD") end) end
-local function recLine(prefix) for i, l in ipairs(ns.db.selfcheck or {}) do if i > 1 and l:sub(1, #prefix) == prefix then return l end end return "" end
+local function recLine(prefix) for i, l in ipairs(BloodyScreenForeverDB.selfcheck or {}) do if i > 1 and l:sub(1, #prefix) == prefix then return l end end return "" end
 local function offCount() local n = 0 for _, v in pairs(ns.off) do if v then n = n + 1 end end return n end
 local function cls(c, pt, tok) playerClass, ptype, ptoken = c, pt, tok end
 local function enterCombat() inCombatFlag = true; fire("PLAYER_REGEN_DISABLED"); barState.onEvent(nil, "PLAYER_REGEN_DISABLED") end
@@ -823,7 +910,7 @@ local function gameChanged(lines) local n = 0 for _, l in ipairs(lines) do if l:
 secret, secretPower, barRejectsSecret, instType, power, energy, rage = false, false, false, "none", 0, 100, 0
 inCombatFlag = false; GetComboPoints = nil; cls("ROGUE", 3, "ENERGY")
 BloodyScreenForeverDB = {}
-local L = login(); local rec = ns.db.selfcheck
+local L = login(); local rec = BloodyScreenForeverDB.selfcheck
 check("self-check, fresh install as a rogue: no line, nothing off ("..#L..", "..offCount()..")", #L == 0 and offCount() == 0)
 check("self-check record: build key, addon version, header with the build, one line per check",
   rec.build == "1.60.1.x" and rec.version == "0.19.0" and rec[1]:find("build 1.60.1.x addon 0.19.0", 1, true)
@@ -1673,6 +1760,15 @@ local function soundTests()
   crit(); run(0.02)
   check("sound: a raid with splatters enabled plays", #sounds == n1 + 1)
   zone("none")
+  ns.db.offInGroups = true; groupState = "party"; fire("GROUP_JOINED"); mode("crit")
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: a group with splatters disabled is silent", #sounds == n1 and vis() == 0)
+  groupState = "none"; fire("GROUP_LEFT")
+  n1 = #sounds
+  crit(); run(0.02)
+  check("sound: leaving a group restores splatter sounds", #sounds == n1 + 1 and vis() == 1)
+  ns.db.offInGroups = false; ns.RecheckZone()
   mode("combo"); ns.ClearNow(); cp(2)
   run(0.3)
   n1 = #sounds
@@ -1743,6 +1839,312 @@ local function soundTests()
     ns.db.timer == 9 and ns.db.bar == false and ns.db.offInBattlegrounds == false)
 end
 soundTests()
+
+-- layout mode is session-only and independent of the /bs test timer
+function layoutModeTests()
+  local buttons = rawget(Settings, "_buttons")
+  local move, preview
+  for _, b in ipairs(buttons) do
+    if b.name == "Preview" then preview = b end
+    if b.name == "Move / Position" then move = b end
+  end
+  check("layout: Move / Position and Preview buttons exist",
+    move ~= nil and move.callback ~= nil and preview ~= nil)
+  local outlines = rawget(scripts.frame, "layoutOutlines")
+  local function shown(list)
+    if not list or #list ~= 4 then return false end
+    for _, t in ipairs(list) do if not t:IsShown() then return false end end
+    return true
+  end
+  local function faint(list)
+    if not list or #list ~= 4 then return false end
+    for _, t in ipairs(list) do
+      local a = rawget(t, "alpha")
+      if a == nil or a <= 0 or a >= 1 then return false end
+    end
+    return true
+  end
+  local function areaShown() return outlines and shown(outlines.area) and faint(outlines.area) end
+  local function centreShown()
+    return outlines and outlines.centreFrame:IsShown() and shown(outlines.centre) and faint(outlines.centre)
+  end
+  ns.SetLayoutMode(false)
+  check("layout: outlines are hidden outside layout mode", not areaShown() and not centreShown())
+  ns.db.avoidCentre = true
+  if move and move.callback then move.callback() end
+  check("layout: button enters layout mode", ns.IsLayoutMode() == true)
+  check("layout: area and centre outlines show with Avoid the centre on", areaShown() and centreShown())
+  ns.db.avoidCentre = false
+  ns.ApplyLayoutMode()
+  check("layout: only the area outline shows with Avoid the centre off", areaShown() and not centreShown())
+  ns.db.avoidCentre = true
+  ns.ApplyLayoutMode()
+  SlashCmdList.BLOODYSCREENFOREVER("move")
+  check("layout: slash command leaves layout mode", ns.IsLayoutMode() == false)
+  check("layout: outlines disappear on exit", not areaShown() and not centreShown())
+  SlashCmdList.BLOODYSCREENFOREVER("move")
+  run(5)
+  check("layout: mode stays on beyond the /bs test timer", ns.IsLayoutMode() == true)
+  SlashCmdList.BLOODYSCREENFOREVER("move")
+  check("layout: slash command toggles it off again", ns.IsLayoutMode() == false)
+
+  ns.db.bar = true
+  ns.off.bar = nil
+  ns.db.barY = -140
+  ns.SetLayoutMode(false)
+  ns.ApplyBar()
+  local frame = barState.frame
+  check("layout: bar is not mouse-enabled outside layout mode", rawget(frame, "mouseEnabled") == false)
+  ns.SetLayoutMode(true)
+  check("layout: bar is mouse-enabled in layout mode", rawget(frame, "mouseEnabled") == true)
+  local scale = uiScale
+  local startY = ns.db.barY
+  barState.cursorY = 500
+  barState.scripts.OnMouseDown(frame)
+  barState.cursorY = 500 - 80 * scale
+  barState.onUpdate(frame, 0.02)
+  check("layout: bar follows vertical drag without horizontal movement",
+    math.abs(barState.y - (startY - 80)) < 0.001 and frame.px == 0)
+  barState.scripts.OnMouseUp(frame)
+  check("layout: drag stop saves barY", math.abs(ns.db.barY - (startY - 80)) < 0.001)
+
+  barState.cursorY = 500
+  barState.scripts.OnMouseDown(frame)
+  barState.cursorY = 500 + 40 * scale
+  barState.onUpdate(frame, 0.02)
+  local exitY = ns.db.barY + 40
+  ns.SetLayoutMode(false)
+  check("layout: mode exit saves the dragged position and disables mouse",
+    math.abs(ns.db.barY - exitY) < 0.001 and rawget(frame, "mouseEnabled") == false)
+  local savedY = ns.db.barY
+  barState.cursorY = 500
+  barState.scripts.OnMouseDown(frame)
+  barState.onUpdate(frame, 0.02)
+  check("layout: mouse scripts do nothing outside layout mode",
+    ns.db.barY == savedY and barState.y == savedY)
+
+  -- Dragging stays within the same bounds as the Position slider.
+  ns.db.barY = ns.BAR_Y_MIN
+  ns.ApplyBar()
+  ns.SetLayoutMode(true)
+  barState.cursorY = 500
+  barState.scripts.OnMouseDown(frame)
+  barState.cursorY = 500 + 1000 * scale
+  barState.onUpdate(frame, 0.02)
+  check("layout: drag clamps to the Position slider maximum", barState.y == ns.BAR_Y_MAX)
+  barState.scripts.OnMouseUp(frame)
+  ns.db.barY = ns.BAR_Y_MAX
+  ns.ApplyBar()
+  barState.cursorY = 500
+  barState.scripts.OnMouseDown(frame)
+  barState.cursorY = 500 - 1000 * scale
+  barState.onUpdate(frame, 0.02)
+  check("layout: drag clamps to the Position slider minimum", barState.y == ns.BAR_Y_MIN)
+  barState.scripts.OnMouseUp(frame)
+  ns.SetLayoutMode(false)
+
+  local layoutDebug = table.concat(ns.BarDebug(), "\n")
+  check("layout: /bs debug reports layout and mouse state",
+    layoutDebug:find("bar: layout=false mouse=false dragging=false", 1, true) ~= nil)
+end
+layoutModeTests()
+
+function characterSettingsTests()
+  playerName, playerRealm = "ScopeOne", "ScopeRealm"
+  BloodyScreenForeverDB = { mode="critshared", barY=-222, sound="plink", version=11 }
+  -- SavedVariablesPerCharacter supplies a different table for each character.
+  local scopeOneSaved, otherSaved = {}, {}
+  BloodyScreenForeverDBChar = scopeOneSaved
+  fire("ADDON_LOADED", "BloodyScreenForever")
+  local key = playerName .. "-" .. playerRealm
+  local setting = checkboxSettings["Use character-specific settings"]
+  local changed = setting and rawget(setting, "onValueChanged")
+  scopeOneSaved.useCharacterSettings = true
+  if changed then changed() end
+  check("character settings: first enable copies global settings and switches scope",
+    ns.characterScope == true and ns.db == scopeOneSaved[key] and
+    ns.db ~= BloodyScreenForeverDB and ns.db.mode == BloodyScreenForeverDB.mode and
+    ns.db.barY == -222 and ns.db.useCharacterSettings == true)
+  ns.db.barY = -333
+  check("character settings: character changes do not alter global settings",
+    BloodyScreenForeverDB.barY == -222 and scopeOneSaved[key].barY == -333)
+  ns.db.mode, ns.db.sound = "combo", "ding"
+  check("character settings: Trigger and Sound stay in the active scope",
+    BloodyScreenForeverDB.mode == "critshared" and BloodyScreenForeverDB.sound == "plink" and
+    scopeOneSaved[key].mode == "combo" and scopeOneSaved[key].sound == "ding")
+  local debugText = table.concat(capture(function() SlashCmdList.BLOODYSCREENFOREVER("debug") end), "\n")
+  check("character settings: debug names the active scope and character key",
+    debugText:find("settings: scope=character character=" .. key, 1, true) ~= nil)
+  playerName = "OtherCharacter"
+  BloodyScreenForeverDBChar = otherSaved
+  fire("ADDON_LOADED", "BloodyScreenForever")
+  check("character settings: another character keeps global settings",
+    ns.characterScope == false and ns.db == BloodyScreenForeverDB and
+    BloodyScreenForeverDB.barY == -222 and BloodyScreenForeverDB.mode == "critshared" and
+    BloodyScreenForeverDB.sound == "plink" and otherSaved.useCharacterSettings == false)
+  playerName = "ScopeOne"
+  BloodyScreenForeverDBChar = scopeOneSaved
+  fire("ADDON_LOADED", "BloodyScreenForever")
+  check("character settings: the original character resumes its own settings",
+    ns.characterScope == true and ns.db == scopeOneSaved[key] and ns.db.barY == -333 and
+    ns.db.mode == "combo" and ns.db.sound == "ding")
+  BloodyScreenForeverDBChar = {}
+  playerName, playerRealm = "TestCharacter", "TestRealm"
+  fire("ADDON_LOADED", "BloodyScreenForever")
+end
+characterSettingsTests()
+
+function characterConfirmationTests()
+  playerName, playerRealm = "ConfirmOne", "ScopeRealm"
+  BloodyScreenForeverDB = { mode="critshared", barY=-111, version=11 }
+  BloodyScreenForeverDBChar = {}
+  popupShown = {}
+  fire("ADDON_LOADED", "BloodyScreenForever")
+  local key = playerName .. "-" .. playerRealm
+  local setting = checkboxSettings["Use character-specific settings"]
+  local changed = setting and rawget(setting, "onValueChanged")
+  BloodyScreenForeverDBChar.useCharacterSettings = true
+  if changed then changed() end
+  ns.db.barY = -444
+  BloodyScreenForeverDBChar.useCharacterSettings = false
+  if changed then changed() end
+  local dialog = StaticPopupDialogs["BLOODYSCREEN_FOREVER_CHAR_SETTINGS"]
+  check("character settings: unchecking warns about global reset and waits for confirmation",
+    ns.characterScope == true and ns.db == BloodyScreenForeverDBChar[key] and ns.db.barY == -444 and
+    BloodyScreenForeverDBChar.useCharacterSettings == true and popupShown["BLOODYSCREEN_FOREVER_CHAR_SETTINGS"] == 1 and
+    dialog and dialog.text:find("resets this character", 1, true) and dialog.text:find("global", 1, true))
+  if dialog and dialog.OnCancel then dialog.OnCancel() end
+  check("character settings: cancelling keeps character settings and the opt-in",
+    ns.characterScope == true and ns.db == BloodyScreenForeverDBChar[key] and ns.db.barY == -444 and
+    BloodyScreenForeverDBChar[key] ~= nil and BloodyScreenForeverDBChar.useCharacterSettings == true)
+  BloodyScreenForeverDBChar.useCharacterSettings = false
+  if changed then changed() end
+  if dialog and dialog.OnAccept then dialog.OnAccept() end
+  check("character settings: confirming switches to global and discards the character entry",
+    ns.characterScope == false and ns.db == BloodyScreenForeverDB and
+    BloodyScreenForeverDBChar[key] == nil and BloodyScreenForeverDBChar.useCharacterSettings == false and
+    BloodyScreenForeverDB.barY == -111 and popupShown["BLOODYSCREEN_FOREVER_CHAR_SETTINGS"] == 2)
+  BloodyScreenForeverDBChar = {}
+  playerName, playerRealm = "TestCharacter", "TestRealm"
+  fire("ADDON_LOADED", "BloodyScreenForever")
+end
+characterConfirmationTests()
+
+function characterResetAndRefreshTests()
+  playerName, playerRealm = "ResetScope", "ScopeRealm"
+  local key = playerName .. "-" .. playerRealm
+  local function loadSettings(global, char)
+    BloodyScreenForeverDB = global
+    BloodyScreenForeverDBChar = char or {}
+    fire("ADDON_LOADED", "BloodyScreenForever")
+  end
+  local function resetCommand()
+    print = function() end
+    SlashCmdList.BLOODYSCREENFOREVER("reset")
+    print = realPrint
+  end
+  local function scopeCheckbox()
+    local setting = checkboxSettings["Use character-specific settings"]
+    return setting and rawget(setting, "onValueChanged")
+  end
+  local function enableCharacter()
+    BloodyScreenForeverDBChar.useCharacterSettings = true
+    local changed = scopeCheckbox()
+    if changed then changed() end
+  end
+  local function confirmGlobal()
+    BloodyScreenForeverDBChar.useCharacterSettings = false
+    local changed = scopeCheckbox()
+    if changed then changed() end
+    local dialog = StaticPopupDialogs["BLOODYSCREEN_FOREVER_CHAR_SETTINGS"]
+    if dialog and dialog.OnAccept then dialog.OnAccept() end
+  end
+
+  -- Global reset must not touch a saved character entry.
+  loadSettings({ mode="critshared", barY=-111, areaW=40, max=4, version=11 })
+  local global = BloodyScreenForeverDB
+  ns.db.barY, ns.db.max = -222, 6
+  BloodyScreenForeverDBChar[key] = { useCharacterSettings=false, barY=-999, max=9 }
+  resetCommand()
+  check("character settings: global reset changes only global settings",
+    ns.characterScope == false and ns.db == global and
+    global.barY == ns.DEFAULTS.barY and global.max == ns.DEFAULTS.max and
+    BloodyScreenForeverDBChar[key].barY == -999 and BloodyScreenForeverDBChar[key].max == 9)
+
+  -- Character reset must not touch the global table or change scope.
+  loadSettings({ mode="critshared", barY=-111, areaW=40, max=4, version=11 })
+  global = BloodyScreenForeverDB
+  enableCharacter()
+  local character = BloodyScreenForeverDBChar[key]
+  character.barY, character.areaW, character.max, character.mode = -444, 70, 7, "combo"
+  global.barY, global.areaW, global.max, global.mode = -222, 50, 8, "critshared"
+  resetCommand()
+  check("character settings: character reset changes only character settings",
+    ns.characterScope == true and ns.db == character and
+    character.barY == ns.DEFAULTS.barY and character.max == ns.DEFAULTS.max and
+    global.barY == -222 and global.max == 8 and global.areaW == 50)
+
+  -- Enabling character scope must refresh the bar, drawing area and panel.
+  confirmGlobal()
+  global.barY, global.areaW = -222, 50
+  settingsNotified = {}
+  enableCharacter()
+  character = BloodyScreenForeverDBChar[key]
+  local barSetting = settingsByVariable["BloodyScreenForever_barY"]
+  check("character settings: enabling scope reapplies bar, layout and options",
+    ns.characterScope == true and ns.db == character and barState.y == character.barY and
+    math.abs(scripts.frame:GetWidth() - uiW * character.areaW / 100) < 0.001 and
+    settingsNotified["BloodyScreenForever_barY"] and
+    rawget(barSetting, "displayValue") == character.barY)
+
+  -- Confirming a return to global must refresh the same UI from global values.
+  character.barY, character.areaW = -444, 70
+  global.barY, global.areaW = -222, 50
+  settingsNotified = {}
+  confirmGlobal()
+  barSetting = settingsByVariable["BloodyScreenForever_barY"]
+  check("character settings: returning to global reapplies bar, layout and options",
+    ns.characterScope == false and ns.db == global and barState.y == global.barY and
+    math.abs(scripts.frame:GetWidth() - uiW * global.areaW / 100) < 0.001 and
+    settingsNotified["BloodyScreenForever_barY"] and
+    rawget(barSetting, "displayValue") == global.barY)
+
+  BloodyScreenForeverDBChar = {}
+  playerName, playerRealm = "TestCharacter", "TestRealm"
+  fire("ADDON_LOADED", "BloodyScreenForever")
+end
+characterResetAndRefreshTests()
+
+function characterSelfCheckTests()
+  playerName, playerRealm = "SelfCheckScope", "ScopeRealm"
+  BloodyScreenForeverDB = { mode="critshared", bar=true, version=11 }
+  BloodyScreenForeverDBChar = {}
+  fire("ADDON_LOADED", "BloodyScreenForever")
+  playerClass, ptype, ptoken = "ROGUE", 3, "ENERGY"
+  secretPower, barRejectsSecret = true, true
+  GetComboPoints = function() return 0 end
+  local function runSelfCheck()
+    ns.selfCheckPending = true
+    return capture(function() fire("PLAYER_ENTERING_WORLD") end)
+  end
+  local first = runSelfCheck()
+  check("character settings: self-check failure announces once in global scope",
+    #first == 1 and BloodyScreenForeverDB.selfcheck.announced.bar == true)
+  ns.EnableCharacterSettings()
+  local second = runSelfCheck()
+  check("character settings: character scope does not announce the same failure again",
+    #second == 0 and ns.db.selfcheck == nil and
+    BloodyScreenForeverDB.selfcheck.announced.bar == true)
+  playerName = "OtherSelfCheck"
+  BloodyScreenForeverDBChar = {}
+  fire("ADDON_LOADED", "BloodyScreenForever")
+  ns.EnableCharacterSettings()
+  local third = runSelfCheck()
+  check("character settings: another character shares self-check de-duplication",
+    #third == 0 and ns.db.selfcheck == nil)
+  secretPower, barRejectsSecret = false, false
+end
+characterSelfCheckTests()
 if failures > 0 then
     print(("%d check(s) failed"):format(failures))
     os.exit(1)

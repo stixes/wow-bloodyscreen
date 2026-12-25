@@ -66,7 +66,7 @@ Two sections, **Blood splatters** and **Energy bar**. The splatter settings are 
 
 | setting | default | notes |
 |---|---|---|
-| Trigger | Automatic | **Automatic** (new: combo points for rogues and druids in cat form, crits that fade after the timer for everyone else; settings are shared across your characters, so alts get the right one) / Combo points / Crits - hide when combat ends / Crits - hide after the timer (each splatter) / Crits - hide after the timer (shared). Crits are every critical hit your target takes while you're in combat, from anyone. The original defaulted to crits. |
+| Trigger | Automatic | **Automatic** (new: combo points for rogues and druids in cat form, crits that fade after the timer for everyone else; with character-specific settings off, settings are shared across your characters, and with them on this character's copy is used) / Combo points / Crits - hide when combat ends / Crits - hide after the timer (each splatter) / Crits - hide after the timer (shared). Crits are every critical hit your target takes while you're in combat, from anyone. The original defaulted to crits. |
 | Hide the splatters after | 5 s | crit timer triggers. The original: 10 s. |
 | Maximal number of splatters | 10 | |
 | Splatter size | 35% of screen height | the original's 266 units (× scale 1) on its 768-unit-high screen. Up to 0.19.x this was 266 UI units, which drifted with the UI scale. A saved old size converts once at the first login (`PLAYER_ENTERING_WORLD`) to the percentage that looks the same on that screen; a saved 266, the old default, becomes 35% |
@@ -78,10 +78,12 @@ Two sections, **Blood splatters** and **Energy bar**. The splatter settings are 
 | Avoid the centre | on | new: keeps splatters off the centre zone (20% of screen width × height) around your character |
 | Disable in raids | off | new: no splatters inside raid instances (any trigger, combo points too). A raid group out in the world doesn't count. The energy bar and combo beads stay. Not tried inside a raid yet. |
 | Disable in battlegrounds | on | new: no splatters inside battlegrounds and arenas. The energy bar and combo beads stay. |
+| Disable in groups | off | new: no splatters or automatic splatter sounds in a party, raid, or open-world group. The energy bar and combo beads stay. |
 | Sound on splat | off | new: a sound each time a splatter appears. Built-in client cues plus bundled CC0 clips (sources in `BloodyScreenForever/Sounds/CREDITS.md`); the Listen button plays the selected cue once. Plays at the game's master volume. |
+| Use character-specific settings | off | copies the account-wide settings on first enable. Unchecking warns before discarding this character's copy and returning to global settings. Trigger and Sound follow the active scope too. |
 
 Commands: `/bs test` (preview all splatters, and a warrior's whole proc row
-for 5 s), `/bs reset` or `/bs default`,
+for 5 s), `/bs move` (toggle layout mode), `/bs reset` or `/bs default`,
 `/bs debug` (diagnostics, and re-runs the game check below), `/bs trace` (log
 combo sources and events, saved on `/reload`).
 
@@ -480,8 +482,9 @@ Two rules for reading and writing them:
   check (`zone:`) and the screen and splatter size (`screen:`), and saves them
   under `debug`. It also re-runs the self-check
   (lines starting `check `) and switches parts off or back on to match.
-- The **self-check** runs at every login and saves its result under
-  `selfcheck`: `build` (game version and build number from `GetBuildInfo()`,
+- The **self-check** runs at every login and saves its result under the
+  account-wide `selfcheck` table, independent of the character settings scope:
+  `build` (game version and build number from `GetBuildInfo()`,
   e.g. `1.60.1.12345`), `version` (the addon's TOC version), `announced` (parts
   already named in chat on this build and version), a dated header, then one
   `key: status values` line per check: `class`, `power type`, `bar write`

@@ -98,9 +98,18 @@ ns.DEFAULTS = {
     barHideFull    = true, -- hide the bar out of combat when power is at rest (full, or empty for rage) and no combo points
     offInRaids         = false, -- new: no splatters inside raid instances
     offInBattlegrounds = true,  -- new: no splatters inside battlegrounds and arenas
+    offInGroups        = false, -- new: no splatters in any group
 }
 
+-- Keep dragging within the range exposed by the Position slider.
+ns.BAR_Y_MIN, ns.BAR_Y_MAX = -500, 0
+
 local db
+
+-- The account-wide table stays the default. The per-character saved table has
+-- its own opt-in flag and a settings entry keyed by this character.
+ns.characterScope = false
+ns.characterKey = nil
 
 -- Parts switched off by the self-check because the game no longer gives them
 -- what they need: part ("bar", "combo", "crits", "settings") -> reason.
@@ -116,6 +125,103 @@ end
 local function Readable(v)
     if v == nil or not IsSecret(v) then return true end
     return canaccessvalue ~= nil and canaccessvalue(v) == true
+end
+
+-- A stable key for the character's entry in the per-character saved table.
+-- Never concatenate a secret name or realm: unreadable values use a fallback.
+function ns.CharacterKey()
+    if not UnitName then return "unknown" end
+    local ok, name, realm = pcall(UnitName, "player")
+    if not ok or not Readable(name) or type(name) ~= "string" or name == "" then
+        return "unknown"
+    end
+    if (realm == nil or not Readable(realm) or type(realm) ~= "string" or realm == "")
+        and GetRealmName then
+        local rok, r = pcall(GetRealmName)
+        if rok and Readable(r) and type(r) == "string" and r ~= "" then realm = r end
+    end
+    if Readable(realm) and type(realm) == "string" and realm ~= "" then
+        return name .. "-" .. realm
+    end
+    return name
+end
+
+-- Enable character scope from the global scope. Settings are flat, so a shallow
+-- copy is enough; debug/trace start fresh, while self-check stays account-wide.
+function ns.EnableCharacterSettings()
+    if not db or not BloodyScreenForeverDBChar or ns.characterScope then return end
+    ns.characterKey = ns.CharacterKey()
+    local charSettings = {}
+    for k, v in pairs(BloodyScreenForeverDB) do
+        if k ~= "debug" and k ~= "trace" and k ~= "selfcheck" then charSettings[k] = v end
+    end
+    charSettings.useCharacterSettings = true
+    BloodyScreenForeverDBChar[ns.characterKey] = charSettings
+    BloodyScreenForeverDBChar.useCharacterSettings = true
+    ns.characterScope = true
+    db = charSettings
+    ns.db = db
+    if ns.ApplySettingsScope then ns.ApplySettingsScope() end
+end
+
+function ns.RequestGlobalSettings()
+    if not db or not BloodyScreenForeverDBChar then return end
+    if not ns.characterScope then
+        BloodyScreenForeverDBChar.useCharacterSettings = false
+        return
+    end
+    -- The Settings API has already changed the checkbox. Keep the saved scope
+    -- until the player explicitly accepts or cancels the warning.
+    BloodyScreenForeverDBChar.useCharacterSettings = true
+    if ns.SetCharacterScopeCheckbox then ns.SetCharacterScopeCheckbox(true) end
+    if StaticPopup_Show and StaticPopupDialogs
+        and StaticPopupDialogs["BLOODYSCREEN_FOREVER_CHAR_SETTINGS"] then
+        StaticPopup_Show("BLOODYSCREEN_FOREVER_CHAR_SETTINGS")
+    end
+end
+
+function ns.ConfirmCharacterSettingsGlobal()
+    if not db or not BloodyScreenForeverDBChar then return end
+    local key = ns.characterKey or ns.CharacterKey()
+    BloodyScreenForeverDBChar.useCharacterSettings = false
+    BloodyScreenForeverDBChar[key] = nil
+    ns.characterScope = false
+    db = BloodyScreenForeverDB
+    ns.db = db
+    if ns.SetCharacterScopeCheckbox then ns.SetCharacterScopeCheckbox(false) end
+    if ns.ApplySettingsScope then ns.ApplySettingsScope() end
+end
+
+function ns.CancelCharacterSettingsGlobal()
+    if not ns.characterScope or not BloodyScreenForeverDBChar then return end
+    BloodyScreenForeverDBChar.useCharacterSettings = true
+    local charSettings = BloodyScreenForeverDBChar[ns.characterKey]
+    if type(charSettings) == "table" then charSettings.useCharacterSettings = true end
+    if ns.SetCharacterScopeCheckbox then ns.SetCharacterScopeCheckbox(true) end
+end
+
+function ns.CharacterSettingsChanged()
+    if not db or not BloodyScreenForeverDBChar then return end
+    if BloodyScreenForeverDBChar.useCharacterSettings == true then
+        if not ns.characterScope then ns.EnableCharacterSettings() end
+    elseif ns.characterScope then
+        ns.RequestGlobalSettings()
+    else
+        BloodyScreenForeverDBChar.useCharacterSettings = false
+    end
+end
+
+if StaticPopupDialogs then
+    StaticPopupDialogs["BLOODYSCREEN_FOREVER_CHAR_SETTINGS"] = {
+        text = "Unchecking Use character-specific settings resets this character to the account-wide (global) settings. Continue?",
+        button1 = "Reset to global",
+        button2 = "Cancel",
+        OnAccept = function() ns.ConfirmCharacterSettingsGlobal() end,
+        OnCancel = function() ns.CancelCharacterSettingsGlobal() end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+    }
 end
 
 -- A unit token (class, power type) as a plain string, or nil when it is
@@ -157,8 +263,13 @@ local function InstanceType()
     return "none"
 end
 
--- "Disable in raids" / "Disable in battlegrounds" (arenas count as battlegrounds).
+-- "Disable in groups" / "Disable in raids" / "Disable in battlegrounds"
+-- (arenas count as battlegrounds). An unreadable group read fails open.
 local function DisabledHere()
+    if db.offInGroups == true and IsInGroup then
+        local ok, grouped = pcall(IsInGroup)
+        if ok and Readable(grouped) and grouped == true then return true end
+    end
     local t = InstanceType()
     if t == "raid" then return db.offInRaids == true end
     if t == "pvp" or t == "arena" then return db.offInBattlegrounds == true end
@@ -189,6 +300,21 @@ local critCount = 0     -- BS_CritCount
 local lastShown = -1    -- BS_LastTextureShown
 local globalTimer = 0   -- BS_GlobalTimer
 local previewUntil = 0
+local layoutMode = false
+function ns.IsLayoutMode() return layoutMode end
+function ns.SetLayoutMode(on)
+    local was = layoutMode
+    layoutMode = on == true
+    if ns.ApplyLayoutMode then ns.ApplyLayoutMode() end
+    if was and not layoutMode and ns.SaveBarPosition then
+        ns.SaveBarPosition()
+    elseif ns.ApplyBar then
+        ns.ApplyBar()
+    end
+end
+function ns.ToggleLayoutMode()
+    ns.SetLayoutMode(not layoutMode)
+end
 local warnedSecret = false
 local stats = { crits = 0, counted = 0, secretFlag = 0, outOfCombat = 0 }
 local inCombat = false  -- from the REGEN events: InCombatLockdown() lags behind them
@@ -202,6 +328,49 @@ local settleStart = -1  -- GetTime() of the last target switch or loading screen
 local area = CreateFrame("Frame", "BloodyScreenForeverFrame", UIParent)
 area:SetFrameStrata("BACKGROUND")
 area:EnableMouse(false)
+
+-- Layout-mode guides use the client's white texture, not new art. Each
+-- rectangle is four thin textures so only its outline is visible.
+local WHITE8X8 = "Interface\\Buttons\\WHITE8X8"
+local OUTLINE_ALPHA, OUTLINE_WIDTH = 0.35, 1
+local function NewOutline(parent)
+    local textures = {}
+    for i, point in ipairs({ "TOPLEFT", "BOTTOMLEFT", "TOPLEFT", "TOPRIGHT" }) do
+        local t = parent:CreateTexture(nil, "OVERLAY")
+        t:SetTexture(WHITE8X8)
+        t:SetVertexColor(1, 1, 1)
+        t:SetAlpha(OUTLINE_ALPHA)
+        t:SetPoint(point, parent, point)
+        t:Hide()
+        textures[i] = t
+    end
+    return textures
+end
+local function SizeOutline(textures, w, h)
+    textures[1]:SetSize(w, OUTLINE_WIDTH)
+    textures[2]:SetSize(w, OUTLINE_WIDTH)
+    textures[3]:SetSize(OUTLINE_WIDTH, h)
+    textures[4]:SetSize(OUTLINE_WIDTH, h)
+end
+local areaOutline = NewOutline(area)
+local centreFrame = CreateFrame("Frame", nil, area)
+centreFrame:SetPoint("CENTER", area, "CENTER")
+centreFrame:EnableMouse(false)
+local centreOutline = NewOutline(centreFrame)
+area.layoutOutlines = { area = areaOutline, centre = centreOutline, centreFrame = centreFrame }
+
+local function UpdateLayoutOutlines()
+    if not db then return end
+    for _, t in ipairs(areaOutline) do
+        if layoutMode then t:Show() else t:Hide() end
+    end
+    local centreOn = layoutMode and db.avoidCentre == true
+    centreFrame:SetShown(centreOn)
+    for _, t in ipairs(centreOutline) do
+        if centreOn then t:Show() else t:Hide() end
+    end
+end
+ns.ApplyLayoutMode = UpdateLayoutOutlines
 
 local function Print(msg) print(PREFIX .. msg) end
 
@@ -387,7 +556,15 @@ end
 function ns.ApplyLayout()
     area:ClearAllPoints()
     area:SetPoint("CENTER", UIParent, "CENTER")
-    area:SetSize(UIParent:GetWidth() * db.areaW / 100, UIParent:GetHeight() * db.areaH / 100)
+    local w = UIParent:GetWidth() * db.areaW / 100
+    local h = UIParent:GetHeight() * db.areaH / 100
+    area:SetSize(w, h)
+    local cw = UIParent:GetWidth() * CENTRE_ZONE
+    local ch = UIParent:GetHeight() * CENTRE_ZONE
+    centreFrame:SetSize(cw, ch)
+    SizeOutline(areaOutline, w, h)
+    SizeOutline(centreOutline, cw, ch)
+    UpdateLayoutOutlines()
     ClearNow()
 end
 
@@ -418,6 +595,17 @@ local function Test()
 end
 
 ns.ClearNow, ns.Test = ClearNow, Test
+
+-- Apply a newly selected settings scope to everything that caches settings.
+-- ClearNow also resolves the trigger; ResolveMode is repeated explicitly so a
+-- scope switch cannot leave the old mode in effect.
+function ns.ApplySettingsScope()
+    ClearNow()
+    ResolveMode()
+    ns.ApplyLayout()
+    if ns.ApplyBar then ns.ApplyBar() end
+    if ns.RefreshOptions then ns.RefreshOptions() end
+end
 
 -- Shown at once for a hit; faded in when the count comes from a target switch.
 local function SwitchFade(now)
@@ -645,7 +833,18 @@ local handlers = {}
 function handlers.ADDON_LOADED(name)
     if name ~= ADDON then return end
     BloodyScreenForeverDB = BloodyScreenForeverDB or {}
-    db = BloodyScreenForeverDB
+    BloodyScreenForeverDBChar = BloodyScreenForeverDBChar or {}
+    ns.characterKey = ns.CharacterKey()
+    local charSettings = BloodyScreenForeverDBChar[ns.characterKey]
+    ns.characterScope = type(charSettings) == "table" and charSettings.useCharacterSettings == true
+    -- The top-level flag binds the checkbox for this character; the entry flag
+    -- records the same opt-in alongside its settings.
+    BloodyScreenForeverDBChar.useCharacterSettings = ns.characterScope
+    if ns.characterScope then
+        db = charSettings
+    else
+        db = BloodyScreenForeverDB
+    end
     -- 0.7.0: settings match the original's; drop retired keys
     if db.mode == "combat" or db.mode == "mirror" then db.mode = "combo" end
     if (db.version or 0) < 9 and db.mode == "combo" then
@@ -670,6 +869,7 @@ function handlers.ADDON_LOADED(name)
     if not SOUND_OK[db.sound] then db.sound = ns.DEFAULTS.sound end -- additive key; no version bump
     db.max = math.max(1, math.min(MAX_SLOTS, math.floor(db.max)))
     ns.db = db
+    ns.SetLayoutMode(false) -- layout mode is session-only; /reload starts with it off
     ResolveMode()
     area:UnregisterEvent("ADDON_LOADED")
     ns.ApplyLayout()
@@ -717,12 +917,15 @@ end
 
 function handlers.UNIT_COMBAT(...) OnUnitCombat(...) end
 -- Entering or leaving a raid or battleground (PLAYER_ENTERING_WORLD re-resolves
--- through ApplyLayout; this is a second check in case the type comes late), and
--- the two disable checkboxes.
+-- through ApplyLayout; this is a second check in case the type comes late), a
+-- group joining or leaving, and the disable checkboxes.
 function ns.RecheckZone()
     if db and ResolveMode() then ClearNow() end
 end
 function handlers.ZONE_CHANGED_NEW_AREA() ns.RecheckZone() end
+handlers.GROUP_ROSTER_UPDATE = ns.RecheckZone
+handlers.GROUP_JOINED = ns.RecheckZone
+handlers.GROUP_LEFT = ns.RecheckZone
 function handlers.PLAYER_REGEN_DISABLED() inCombat = true; Wake() end
 function handlers.PLAYER_REGEN_ENABLED() inCombat = false end
 function handlers.PLAYER_TARGET_CHANGED()
@@ -743,7 +946,8 @@ end
 handlers.UI_SCALE_CHANGED = handlers.DISPLAY_SIZE_CHANGED
 
 for _, e in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "DISPLAY_SIZE_CHANGED",
-    "UI_SCALE_CHANGED", "UNIT_COMBAT", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA" }) do
+    "UI_SCALE_CHANGED", "UNIT_COMBAT", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA",
+    "GROUP_ROSTER_UPDATE", "GROUP_JOINED", "GROUP_LEFT" }) do
     area:RegisterEvent(e)
 end
 area:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
@@ -850,10 +1054,12 @@ local function AddonVersion()
     return nil
 end
 
--- The saved record; "announced" starts over on a new game build or addon version.
+-- The saved record is account-wide, even while character settings are active;
+-- "announced" starts over on a new game build or addon version.
 local function Record()
-    local rec = db.selfcheck
-    if type(rec) ~= "table" then rec = {}; db.selfcheck = rec end
+    local root = BloodyScreenForeverDB or db
+    local rec = root.selfcheck
+    if type(rec) ~= "table" then rec = {}; root.selfcheck = rec end
     local key, ver = BuildKey(), AddonVersion()
     if type(rec.announced) ~= "table" or rec.build ~= key or (ver and rec.version ~= ver) then
         rec.announced = {}
@@ -989,6 +1195,7 @@ end
 local function Help()
     Print("/bs opens the settings. Also:")
     print("  /bs test           - preview all splatters (and a warrior's proc icons)")
+    print("  /bs move           - toggle Move / Position layout mode")
     print("  /bs reset          - restore defaults")
     print("  /bs debug          - diagnostics and the game check, saved for /reload")
     print("  /bs trace          - log combo point sources and events to chat (toggle)")
@@ -1002,6 +1209,9 @@ SlashCmdList.BLOODYSCREENFOREVER = function(msg)
         if not (ns.OpenOptions and ns.OpenOptions()) then Help() end
     elseif cmd == "test" then
         Test()
+    elseif cmd == "move" then
+        ns.ToggleLayoutMode()
+        Print("layout mode " .. (ns.IsLayoutMode() and "on" or "off"))
     elseif cmd == "trace" then
         ToggleTrace()
     elseif cmd == "reset" or cmd == "default" then
@@ -1009,6 +1219,7 @@ SlashCmdList.BLOODYSCREENFOREVER = function(msg)
         db.size = nil -- an unconverted old size must not undo the reset at the next login
         ns.ApplyLayout()
         if ns.ApplyBar then ns.ApplyBar() end
+        if ns.RefreshOptions then ns.RefreshOptions() end
         Print("Default settings restored.")
     elseif cmd == "debug" then
         -- also kept in the saved variables (written on /reload), as chat can't be copied
@@ -1029,8 +1240,19 @@ SlashCmdList.BLOODYSCREENFOREVER = function(msg)
         local zok, zin, ztype = false, nil, nil
         if IsInInstance then zok, zin, ztype = pcall(IsInInstance) end
         local function ZV(v) if not zok then return "n/a" end if IsSecret(v) then return "secret" end return tostring(v) end
-        Log(("zone: IsInInstance=%s/%s offInRaids=%s offInBattlegrounds=%s"):format(
-            ZV(zin), ZV(ztype), tostring(db.offInRaids), tostring(db.offInBattlegrounds)))
+        local gok, grouped = false, nil
+        if IsInGroup then gok, grouped = pcall(IsInGroup) end
+        local function GV(v)
+            if not gok or v == nil then return "n/a" end
+            if IsSecret(v) then return "secret" end
+            return tostring(v)
+        end
+        Log(("zone: IsInInstance=%s/%s offInRaids=%s offInBattlegrounds=%s group=%s offInGroups=%s"):format(
+            ZV(zin), ZV(ztype), tostring(db.offInRaids), tostring(db.offInBattlegrounds), GV(grouped), tostring(db.offInGroups)))
+        local scopeKey = ns.characterKey or "unknown"
+        if not Readable(scopeKey) or type(scopeKey) ~= "string" then scopeKey = "unknown" end
+        Log(("settings: scope=%s character=%s"):format(
+            ns.characterScope and "character" or "global", scopeKey))
         Log("sound: preset=" .. tostring(db.sound) .. " " ..
             (soundResultPreset == db.sound and soundResult or "not tried"))
         Log(ns.ScreenLine())

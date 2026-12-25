@@ -73,6 +73,9 @@ local PROC_DIM_ALPHA, PROC_DIM_MAX = 0.45, 6
 local PROC_RUNG_LETTER = { aura = "a", usable = "u", cool = "d", cd = "c", power = "p" }
 
 local bar, border, text, baubleRow
+local dragging = false
+local dragStartCursorY, dragStartBarY, dragScale
+local currentBarY
 local procRow
 local procIcon = {}      -- key -> icon frame (created on first need)
 local coolDiag = {}      -- key -> what the client gave for the cooldown sink
@@ -748,6 +751,10 @@ end
 
 UpdateAlpha = function()
     if not bar or not ns.db then return end
+    if ns.IsLayoutMode and ns.IsLayoutMode() then
+        bar:SetAlpha(1) -- positioning must remain possible even when idle
+        return
+    end
     if inCombat then
         bar:SetAlpha(ns.db.barAlphaCombat)
     elseif poisedOn and hostileOn == true then
@@ -940,6 +947,10 @@ function ns.BarDebug()
     return {
         ("idle: splatters=%s bar=%s"):format(ns.SplattersAwake and ns.SplattersAwake() and "running" or "idle",
             awake and "running" or "idle"),
+        ("bar: layout=%s mouse=%s dragging=%s"):format(
+            tostring(ns.IsLayoutMode and ns.IsLayoutMode() == true),
+            tostring(bar and bar.IsMouseEnabled and bar:IsMouseEnabled() == true),
+            tostring(dragging)),
         ("bar: shown=%s alpha=%.2f inCombat=%s InCombatLockdown=%s UnitAffectingCombat=%s"):format(
             tostring(bar and bar:IsShown()), bar and bar:GetAlpha() or -1, tostring(inCombat),
             tostring(InCombatLockdown()), V(UnitAffectingCombat, "player")),
@@ -994,10 +1005,54 @@ function ns.BarSelfTest()
 end
 
 -- Position, visibility and opacity from settings.
+function ns.SaveBarPosition()
+    if not bar or not ns.db then return end
+    dragging = false
+    if Readable(currentBarY) and type(currentBarY) == "number" then
+        ns.db.barY = currentBarY
+    end
+    ns.ApplyBar()
+end
+
+local function DragUpdate()
+    if not dragging then return end
+    if not GetCursorPosition then ns.SaveBarPosition() return end
+    local ok, _, cursorY = pcall(GetCursorPosition)
+    if not ok or not Readable(cursorY) or type(cursorY) ~= "number" then return end
+    local newY = dragStartBarY + (cursorY - dragStartCursorY) / dragScale
+    newY = math.max(ns.BAR_Y_MIN, math.min(ns.BAR_Y_MAX, newY))
+    currentBarY = newY
+    bar:ClearAllPoints()
+    bar:SetPoint("CENTER", UIParent, "CENTER", 0, newY)
+end
+
+local function DragStart()
+    if not bar or not bar:IsShown() or not ns.IsLayoutMode or not ns.IsLayoutMode()
+        or not GetCursorPosition then return end
+    local ok, _, cursorY = pcall(GetCursorPosition)
+    local okScale, scale = pcall(function() return UIParent:GetEffectiveScale() end)
+    if not ok or not okScale or not Readable(cursorY) or type(cursorY) ~= "number"
+        or not Readable(scale) or type(scale) ~= "number" or scale <= 0 then return end
+    local y = currentBarY
+    if not Readable(y) or type(y) ~= "number" then y = ns.db.barY end
+    if not Readable(y) or type(y) ~= "number" then return end
+    dragging = true
+    dragStartCursorY, dragStartBarY, dragScale = cursorY, y, scale
+    Wake()
+end
+
+local function DragStop()
+    if dragging then ns.SaveBarPosition() end
+end
+
 function ns.ApplyBar()
     if not bar or not ns.db then return end
+    currentBarY = ns.db.barY
     bar:ClearAllPoints()
-    bar:SetPoint("CENTER", UIParent, "CENTER", 0, ns.db.barY)
+    bar:SetPoint("CENTER", UIParent, "CENTER", 0, currentBarY)
+    local canDrag = ns.IsLayoutMode and ns.IsLayoutMode() == true
+        and ns.db.bar and not ns.off.bar
+    bar:EnableMouse(canDrag == true)
     bar:SetShown(ns.db.bar and not ns.off.bar)
     if ns.off.bar then return end -- off for this session (self-check)
     Wake()
@@ -1041,6 +1096,8 @@ function ns.SetupBar()
     procRow:Hide()
     for _, entry in ipairs(PROCS) do procKnown[entry.key] = true end
 
+    bar:SetScript("OnMouseDown", DragStart)
+    bar:SetScript("OnMouseUp", DragStop)
     bar:SetScript("OnEvent", function(_, event, _unit, token)
         Wake() -- none of the bar's events fire while it is truly idle
         if event == "UNIT_AURA" then
@@ -1100,6 +1157,7 @@ function ns.SetupBar()
     -- once nothing is left to settle (see Busy), and any bar event or setting
     -- change reattaches it.
     local function Busy(now)
+        if dragging then return true end -- keep the vertical drag update attached
         -- the 3 s "at rest" test has not run past QUIET yet
         if not inCombat and now - lastPowerChange < QUIET then return true end
         -- a lit border must never go stale: the target can stop being attackable
@@ -1116,6 +1174,7 @@ function ns.SetupBar()
             and (inCombat or (lastCur or 0) > 0 or now - settleStart < (ns.COMBO_SETTLE or 3))
     end
     local function BarUpdate(_, elapsed)
+        if dragging then DragUpdate() end
         if procPreview and GetTime() >= previewUntil then EndProcPreview() end
         pollElapsed = pollElapsed + elapsed
         if pollElapsed >= POLL then

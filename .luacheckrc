@@ -7,7 +7,7 @@ exclude_files = { "tests/", "dist/" }
 
 -- globals the addon writes
 globals = {
-    "BloodyScreenForeverDB",
+    "BloodyScreenForeverDB", "BloodyScreenForeverDBChar", "StaticPopupDialogs",
     "SLASH_BLOODYSCREENFOREVER1", "SLASH_BLOODYSCREENFOREVER2",
     "SlashCmdList",
 }
@@ -36,8 +36,8 @@ if f then
         -- Lua tables defined in Blizzard's UI code: fields listed by hand
         Settings = { fields = {
             "CreateCheckbox", "CreateControlTextContainer", "CreateDropdown",
-            "CreateSlider", "CreateSliderOptions", "OpenToCategory",
-            "RegisterAddOnCategory", "RegisterAddOnSetting",
+            "CreateSlider", "CreateSliderOptions", "NotifyUpdate", "OpenToCategory",
+            "RegisterAddOnCategory", "RegisterAddOnSetting", "RegisterProxySetting",
             "RegisterVerticalLayoutCategory",
         } },
         "PowerBarColor", "WOW_PROJECT_ID",
@@ -49,18 +49,18 @@ if f then
 else
     read_globals = {
         -- frames and UI
-        "CreateFrame", "UIParent", "PowerBarColor", "C_Timer",
+        "CreateFrame", "UIParent", "PowerBarColor", "C_Timer", "StaticPopupDialogs", "StaticPopup_Show",
         -- Settings panel
         "Settings", "MinimalSliderWithSteppersMixin",
         "CreateSettingsListSectionHeaderInitializer", "CreateSettingsButtonInitializer",
         -- units and power
-        "UnitPower", "UnitPowerMax", "UnitPowerType", "UnitClass", "UnitName",
+        "UnitPower", "UnitPowerMax", "UnitPowerType", "UnitClass", "UnitName", "GetRealmName",
         "UnitAffectingCombat", "InCombatLockdown", "GetComboPoints", "UnitIsDead", "Enum", "IsInInstance",
         "UnitExists", "UnitCanAttack",
         -- secret values (Midnight/Forever)
         "issecretvalue", "canaccessvalue",
         -- client info and helpers
-        "GetTime", "GetBuildInfo", "WOW_PROJECT_ID", "C_AddOns", "GetAddOnMetadata", "strtrim", "strsplit", "date",
+        "GetTime", "GetCursorPosition", "GetBuildInfo", "WOW_PROJECT_ID", "C_AddOns", "GetAddOnMetadata", "strtrim", "strsplit", "date",
         "PlaySound", "PlaySoundFile",
     }
 end
