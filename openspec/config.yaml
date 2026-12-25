@@ -19,7 +19,7 @@ context: |
   - InCombatLockdown() is still false inside PLAYER_REGEN_DISABLED; track combat
     from the REGEN events.
   - The combat log is closed to addons; crits come from UNIT_COMBAT on "target".
-  - Saved variables are per account, so every class shares one settings table.
+  - Settings are account-wide by default; characters can opt into a separate per-character settings table.
 
   Testing: luajit tests/harness.lua BloodyScreenForever stubs the WoW API
   (secret values error on maths or comparison) and must stay all PASS; add checks

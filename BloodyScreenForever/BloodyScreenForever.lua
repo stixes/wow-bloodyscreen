@@ -79,8 +79,8 @@ ns.SOUND_PRESETS = {
 local SOUND_OK = {}
 for _, p in ipairs(ns.SOUND_PRESETS) do SOUND_OK[p[1]] = true end
 
--- Original defaults, except: mode (original: crits; settings are per account,
--- so "auto" picks per character), timer (original: 10 s),
+-- Original defaults, except: mode (original: crits; "auto" picks per character
+-- from the active settings scope), timer (original: 10 s),
 -- drawing area in % of the screen (original: 500x500 px), and avoidCentre (new).
 ns.DEFAULTS = {
     mode        = "auto",
